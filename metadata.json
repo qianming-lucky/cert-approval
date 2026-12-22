@@ -1,0 +1,8 @@
+{
+  "name": "Remix Remix 标证通审批配置中心",
+  "description": "管理端配置审批全链路系统，覆盖申请、审批、查询及紧急变更等核心交互模块。",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

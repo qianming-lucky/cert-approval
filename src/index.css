@@ -1,0 +1,128 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-sans: 'Plus Jakarta Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --epoint-navy: #125496;
+    --epoint-blue: #1e7dd7;
+    --epoint-primary: #2d8cf0;
+    --epoint-primary-hover: #1f79d8;
+    --epoint-thead: #3a95e7;
+    --epoint-thead-border: #63aee8;
+    --epoint-danger: #e04844;
+    --epoint-danger-hover: #c93632;
+    --epoint-row-active: #fff9db;
+    --epoint-mdi-bg: #e7f2fc;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: #333333;
+    background-color: #f3f6fa;
+  }
+
+  button,
+  [role="button"],
+  a[href],
+  select {
+    cursor: pointer;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+  /* Epoint authentic blue-header high-density grid */
+  .epoint-table {
+    @apply w-full text-xs text-left border-collapse;
+  }
+
+  .epoint-table thead {
+    background-color: #3a95e7;
+    color: #ffffff;
+  }
+
+  .epoint-table thead th {
+    @apply py-2 px-2 font-medium whitespace-nowrap select-none;
+    border-right: 1px solid #6ab2ee;
+    border-bottom: 1px solid #2b7bc6;
+  }
+
+  .epoint-table thead th:last-child {
+    border-right: none;
+  }
+
+  .epoint-table tbody tr {
+    @apply bg-white transition-colors;
+    border-bottom: 1px solid #e6ecf2;
+  }
+
+  .epoint-table tbody tr:nth-child(even) {
+    background-color: #f8fafd;
+  }
+
+  .epoint-table tbody tr:hover {
+    background-color: #edf5ff;
+  }
+
+  .epoint-table tbody tr.epoint-row-highlight {
+    background-color: #fff9db !important;
+  }
+
+  .epoint-table tbody td {
+    @apply py-1.5 px-2 align-middle text-[#333333];
+  }
+
+  /* Epoint flat rectangular action buttons */
+  .epoint-btn-primary {
+    @apply inline-flex items-center justify-center gap-1 px-3 h-7 text-xs font-medium text-white rounded-[2px] transition-colors whitespace-nowrap shrink-0;
+    background-color: #2d8cf0;
+  }
+  .epoint-btn-primary:hover {
+    background-color: #1f79d8;
+  }
+  .epoint-btn-primary:disabled {
+    @apply opacity-50 cursor-not-allowed;
+  }
+
+  .epoint-btn-danger {
+    @apply inline-flex items-center justify-center gap-1 px-3 h-7 text-xs font-medium text-white rounded-[2px] transition-colors whitespace-nowrap shrink-0;
+    background-color: #e04844;
+  }
+  .epoint-btn-danger:hover {
+    background-color: #c93632;
+  }
+
+  .epoint-btn-default {
+    @apply inline-flex items-center justify-center gap-1 px-3 h-7 text-xs font-medium text-[#333333] bg-white border border-[#d0d7de] rounded-[2px] hover:bg-[#f4f7fb] transition-colors whitespace-nowrap shrink-0;
+  }
+}
+
+/* Crisp enterprise scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #c5d1de;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
