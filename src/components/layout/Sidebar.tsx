@@ -69,8 +69,9 @@ export const TOP_MODULES: TopModuleConfig[] = [
     label: '业务审核',
     defaultPage: 'requests',
     items: [
-      { key: 'requests', label: '配置申请', icon: FileText },
+      { key: 'requests', label: '配置申请 / 我的申请', icon: FileText },
       { key: 'new-request', label: '新建配置申请', icon: FilePlus2 },
+      { key: 'my-todos', label: '待我审批', icon: CheckSquare },
       { key: 'dev-config', label: '开发配置自测', icon: Wrench, badgeKey: 'devConfig' },
       { key: 'pm-verify', label: '项目经理审核验证', icon: ListChecks, badgeKey: 'pmVerify' },
       { key: 'commercial-review', label: '商务审核', icon: Briefcase, badgeKey: 'commercialReview' },
@@ -86,9 +87,9 @@ export const TOP_MODULES: TopModuleConfig[] = [
     label: '应用管理',
     defaultPage: 'config-items',
     items: [
-      { key: 'config-items', label: '配置项清单', icon: Database },
+      { key: 'config-items', label: '配置项管理', icon: Database },
       { key: 'config-categories', label: '配置分类管理', icon: FolderTree },
-      { key: 'workflow-config', label: '工作流配置', icon: GitBranch },
+      { key: 'workflow-config', label: '审批流程配置', icon: GitBranch },
       { key: 'approval-levels', label: '审批等级管理', icon: Sliders },
     ],
   },
@@ -104,6 +105,7 @@ export const TOP_MODULES: TopModuleConfig[] = [
     defaultPage: 'audit-changes',
     items: [
       { key: 'audit-changes', label: '配置变更记录', icon: History },
+      { key: 'release-records', label: '发布记录', icon: Rocket },
       { key: 'audit-versions', label: '配置版本管理', icon: Database },
       { key: 'audit-logs', label: '操作日志', icon: ScrollText },
     ],

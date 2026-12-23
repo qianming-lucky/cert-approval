@@ -22,6 +22,7 @@ import {
   canUserExecutePmVerify,
   createRollbackApprovalDraft,
   executeFormalRelease,
+  executePerPlatformRelease,
   filterSupportQuickLookups,
   resolveWorkflowPlan,
   submitConfigRequest,
@@ -102,7 +103,12 @@ test('Full V1.1 lifecycle: submit -> merged dev_config_self_test -> PM verify ->
   });
   assert.equal(s1.requests[0].status, '开发配置自测中');
   assert.equal(s1.tasks[0].devStatus, '开发配置自测中');
-  assert.ok(s1.notifications.some((n) => n.targetRoles.includes('ops')));
+  const opsNotif = s1.notifications.find((n) => n.channel === '运营事项通知');
+  assert.ok(opsNotif);
+  assert.ok(opsNotif.targetRoles.includes('ops'));
+  assert.ok(opsNotif.targetRoles.includes('admin'));
+  assert.ok(opsNotif.content.includes('营收对账平台'));
+  assert.ok(opsNotif.content.includes('无需在标证通管理端做反馈'));
   assert.ok(s1.requests[0].opsMatters?.notifiedAt);
 
   const taskId = s1.tasks[0].id;
@@ -393,16 +399,14 @@ test('Emergency change supports mandatory BU总补充审核 and high-priority OA
   assert.equal(rej.notifications[0].priority, '高优');
 });
 
-test('Support lookup strictly restricted to support role and only returns published items', () => {
+test('Support lookup is readable by all roles, keeps support restricted to lookup only, and only returns published items', () => {
   for (const r of INITIAL_ROLE_DEFINITIONS) {
+    assert.ok(
+      r.allowedPages.includes('support-lookup'),
+      `Role ${r.key} must have read-only support-lookup access`
+    );
     if (r.key === 'support') {
       assert.deepEqual(r.allowedPages, ['support-lookup']);
-    } else {
-      assert.equal(
-        r.allowedPages.includes('support-lookup'),
-        false,
-        `Role ${r.key} must NOT have support-lookup entry`
-      );
     }
   }
   const visible = filterSupportQuickLookups({ items: INITIAL_SUPPORT_LOOKUPS });
@@ -429,3 +433,140 @@ test('Version rollback creates draft that must pass approval (not effective dire
   );
   assert.equal(INITIAL_RELEASE_RECORDS.some((r) => r.status === '发布失败'), true);
 });
+
+test('Platform launch request ALWAYS requires commercial review AND BU总审核', () => {
+  const regularTpl = INITIAL_WORKFLOW_TEMPLATES.find((t) => t.id === 'WF-TPL-01')!;
+  const plan = resolveWorkflowPlan({
+    template: regularTpl,
+    involvesPricingOrBusiness: false,
+    involvesContractOrProfitShare: false,
+    highestRiskLevel: '一级',
+    requestType: '平台上线申请',
+  });
+  assert.equal(plan.needCommercialReview, true);
+  assert.equal(plan.needBuApproval, true);
+});
+
+test('Daily info change exempts OA demand registration while keeping BU总审核 mandatory', () => {
+  const regularTpl = INITIAL_WORKFLOW_TEMPLATES.find((t) => t.id === 'WF-TPL-01')!;
+  const plan = resolveWorkflowPlan({
+    template: regularTpl,
+    involvesPricingOrBusiness: false,
+    involvesContractOrProfitShare: false,
+    highestRiskLevel: '一级',
+    requestType: '日常信息变更',
+  });
+  const timeline = buildInitialStageTimeline({
+    plan,
+    pmName: '赵建国',
+    demandSource: '日常信息变更',
+    infoSource: '客服反馈',
+    applicant: '钱铭',
+    developerName: '张敏',
+    designatedVerifierName: '赵建国',
+    submittedAt: '2026-04-12 10:00',
+    submitted: true,
+  });
+  assert.equal(timeline.find((s) => s.stageKey === 'oa_register')?.status, 'skipped');
+  assert.equal(timeline.find((s) => s.stageKey === 'bu_approval')?.status, 'pending');
+});
+
+test('Per-platform release blocks before BU总 approval and tracks independent success/failure after', () => {
+  const baseReq = INITIAL_REQUESTS[0];
+  const reqId = 'CFG-BATCH-TEST';
+  const relId = 'REL-BATCH-TEST';
+  const p1 = {
+    id: 'BP-1',
+    platformId: 'PLAT-1',
+    platformName: '盐城市公共资源交易平台',
+    projectName: '盐城市公共资源交易中心',
+    province: '江苏省',
+    caName: '江苏CA',
+    configId: 'cfg-1',
+    configCode: 'TEST_KEY',
+    configName: '登录页默认扫码',
+    beforeValue: '否',
+    afterValue: '是',
+    changeStatus: '审批通过' as const,
+    releaseStatus: '待发布' as const,
+  };
+  const p2 = {
+    ...p1,
+    id: 'BP-2',
+    platformId: 'PLAT-2',
+    platformName: '淮安市公共资源交易平台',
+    projectName: '淮安市公共资源交易中心',
+  };
+
+  // Blocked when BU总 not approved yet
+  const blocked = executePerPlatformRelease({
+    requests: [{ ...baseReq, id: reqId, requestType: '多平台批量配置', batchDetails: [p1, p2] }],
+    tasks: [],
+    releases: [
+      {
+        ...INITIAL_RELEASE_RECORDS[0],
+        id: relId,
+        requestId: reqId,
+        buApproval: { required: true, status: '待BU总审核' },
+        platformReleaseResults: [p1, p2],
+      },
+    ],
+    supportLookups: INITIAL_SUPPORT_LOOKUPS,
+    notifications: [],
+    auditLogs: [],
+    releaseId: relId,
+    detailId: 'BP-1',
+    outcome: 'success',
+    operator: '张敏',
+    operatorRole: '配置开发人员',
+    roleDef: getRole('developer'),
+  });
+  assert.ok(blocked.error);
+
+  // After BU总 approved: p1 succeeds, p2 fails -> overall 发布失败, p1 已生效, p2 未生效
+  const r1 = executePerPlatformRelease({
+    requests: [{ ...baseReq, id: reqId, requestType: '多平台批量配置', batchDetails: [p1, p2] }],
+    tasks: [],
+    releases: [
+      {
+        ...INITIAL_RELEASE_RECORDS[0],
+        id: relId,
+        requestId: reqId,
+        buApproval: { required: true, status: 'BU总审核通过' },
+        platformReleaseResults: [p1, p2],
+      },
+    ],
+    supportLookups: INITIAL_SUPPORT_LOOKUPS,
+    notifications: [],
+    auditLogs: [],
+    releaseId: relId,
+    detailId: 'BP-1',
+    outcome: 'success',
+    operator: '张敏',
+    operatorRole: '配置开发人员',
+    roleDef: getRole('developer'),
+  });
+  assert.equal(r1.error, undefined);
+  assert.equal(r1.releases[0].status, '发布中');
+  assert.equal(r1.releases[0].platformReleaseResults?.[0].releaseStatus, '发布成功');
+
+  const r2 = executePerPlatformRelease({
+    requests: r1.requests,
+    tasks: [],
+    releases: r1.releases,
+    supportLookups: r1.supportLookups,
+    notifications: r1.notifications,
+    auditLogs: r1.auditLogs,
+    releaseId: relId,
+    detailId: 'BP-2',
+    outcome: 'failure',
+    failureReason: '节点超时',
+    operator: '张敏',
+    operatorRole: '配置开发人员',
+    roleDef: getRole('developer'),
+  });
+  assert.equal(r2.releases[0].status, '发布失败');
+  assert.equal(r2.releases[0].platformReleaseResults?.[0].changeStatus, '已生效');
+  assert.equal(r2.releases[0].platformReleaseResults?.[1].changeStatus, '未生效（发布失败）');
+});
+

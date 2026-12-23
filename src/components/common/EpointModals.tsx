@@ -128,7 +128,7 @@ export function EpointFlowModal({
       <div className="bg-white w-full max-w-6xl h-[82vh] border border-[#1d7ad4] rounded-[2px] shadow-2xl flex flex-col overflow-hidden">
         <div className="px-4 py-2 bg-[#0b7ad1] text-white flex items-center justify-between shrink-0">
           <span className="text-sm font-medium">
-            查看流程 · {request.id}（OA需求：{request.oaRequestNo} · 流程：{request.workflowTemplateName}）
+            查看流程 · {request.id}（{request.oaRequestNo ? `OA需求：${request.oaRequestNo}` : '免OA需求单'} · 流程：{request.workflowTemplateName}）
           </span>
           <button
             type="button"
@@ -464,7 +464,7 @@ export function EpointRequestDetailModal({
         <div className="bg-white w-full h-full max-w-[1380px] border border-[#1d7ad4] rounded-[2px] shadow-2xl flex flex-col overflow-hidden">
           <div className="px-4 py-2 bg-[#0b7ad1] text-white flex items-center justify-between shrink-0">
             <span className="text-sm font-medium">
-              查看信息 · {request.id}（OA需求：{request.oaRequestNo} · {request.title}）
+              查看信息 · {request.id}（{request.oaRequestNo ? `OA需求：${request.oaRequestNo}` : '免OA需求单'} · {request.title}）
             </span>
             <button
               type="button"
@@ -577,7 +577,7 @@ export function EpointRequestDetailModal({
                   <div className="flex items-baseline gap-2">
                     <span className="w-32 text-right text-[#666666] shrink-0">关联OA需求号：</span>
                     <span className="font-mono-tabular font-semibold text-[#115599]">
-                      {request.oaRequestNo}
+                      {request.oaRequestNo || '免OA需求单（日常信息变更）'}
                     </span>
                   </div>
                   <div className="flex items-baseline gap-2">
@@ -617,7 +617,7 @@ export function EpointRequestDetailModal({
                     </span>
                   </div>
                   <div className="md:col-span-2 flex items-baseline gap-2">
-                    <span className="w-32 text-right text-[#666666] shrink-0">关联合同（只读）：</span>
+                    <span className="w-32 text-right text-[#666666] shrink-0">运营事项核实：</span>
                     <span className="text-[#334155]">
                       {request.relatedContractInfo ? `${request.relatedContractInfo} · ` : ''}核验状态：
                       <strong className="ml-1 text-[#15803d]">
@@ -672,6 +672,88 @@ export function EpointRequestDetailModal({
                       ))}
                     </tbody>
                   </table>
+                </div>
+              )}
+              {request.batchDetails && request.batchDetails.length > 0 && (
+                <div className="mt-3 space-y-1.5">
+                  <div className="text-[11.5px] font-semibold text-[#115599]">
+                    多平台批量配置明细（整单统一审批，不含分平台审批按钮 · 正式发布按平台独立记录结果）
+                  </div>
+                  <div className="overflow-x-auto border border-[#dce4ec]">
+                    <table className="epoint-table">
+                      <thead>
+                        <tr>
+                          <th>平台名称</th>
+                          <th>CA机构</th>
+                          <th>配置项</th>
+                          <th>原配置值</th>
+                          <th>目标配置值</th>
+                          <th>变更状态</th>
+                          <th>发布状态</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {request.batchDetails.map((d) => (
+                          <tr key={d.id}>
+                            <td className="font-medium text-[#222222]">{d.platformName}</td>
+                            <td>{d.caName}</td>
+                            <td>{d.configName}</td>
+                            <td className="text-[#64748b]">{d.beforeValue}</td>
+                            <td className="text-[#2d8cf0] font-medium">{d.afterValue}</td>
+                            <td><StatusTag status={d.changeStatus} /></td>
+                            <td>
+                              <StatusTag status={d.releaseStatus} />
+                              {d.failureReason && (
+                                <div className="text-[10.5px] text-[#c93632] mt-0.5">{d.failureReason}</div>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+              {request.platformLaunchDetails && request.platformLaunchDetails.length > 0 && (
+                <div className="mt-3 space-y-1.5">
+                  <div className="text-[11.5px] font-semibold text-[#115599]">
+                    首次上线平台资料明细（PM与商务必经双审 + BU总固定必经，发布成功才同步客服速查表）
+                  </div>
+                  <div className="overflow-x-auto border border-[#dce4ec]">
+                    <table className="epoint-table">
+                      <thead>
+                        <tr>
+                          <th>平台名称 / 地区</th>
+                          <th>业务能力</th>
+                          <th>公开售价 / 标讯套餐</th>
+                          <th>对外联系电话</th>
+                          <th>发布状态</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {request.platformLaunchDetails.map((p) => (
+                          <tr key={p.id}>
+                            <td>
+                              <div className="font-medium text-[#222222]">{p.platformName}</div>
+                              <div className="text-[11px] text-[#64748b]">{p.province} · {p.platformType} · {p.caName}</div>
+                            </td>
+                            <td className="text-[11px]">
+                              {[p.supportsBzt && '标证通', p.supportsCert && '证书', p.supportsCloudCert && '云证书', p.supportsTender && '标讯'].filter(Boolean).join(' / ')}
+                            </td>
+                            <td className="text-[11px]">
+                              <div>{p.caPublicPrice}</div>
+                              <div className="text-[#64748b]">{p.tenderPackage}</div>
+                            </td>
+                            <td className="font-mono-tabular text-[11px]">
+                              <div>客服：{p.supportPhone}</div>
+                              <div>CA：{p.caReviewPhone}</div>
+                            </td>
+                            <td><StatusTag status={p.releaseStatus} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
             </section>

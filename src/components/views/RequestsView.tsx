@@ -7,8 +7,10 @@ import {
   FilePlus2,
   FileText,
   GitBranch,
+  Layers,
   Lock,
   Phone,
+  Rocket,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -16,10 +18,14 @@ import type {
   ApprovalLevelRule,
   ApprovalRequest,
   AuditLogEntry,
+  BatchPlatformConfigDetail,
   ConfigCategory,
   ConfigItem,
+  DemandSourceType,
   OaDemandRecord,
   PageKey,
+  PlatformCatalogItem,
+  PlatformLaunchDetail,
   RequestAttachmentItem,
   RequestConfigChangeItem,
   RequestStatus,
@@ -49,6 +55,10 @@ import {
   StatusTag,
 } from '../common/SharedUI';
 import { EpointFlowModal } from '../common/EpointModals';
+import {
+  BatchDetailsSection,
+  PlatformLaunchDetailsSection,
+} from './UnifiedRequestFormSections';
 
 const ALL_STATUSES: RequestStatus[] = [
   '待提交',
@@ -201,7 +211,7 @@ export function RequestListView({
             <span>查看信息</span>
           </button>
           <span className="text-[11.5px] text-[#64748b] hidden xl:inline">
-            V1.1流程：OA需求登记 → 配置申请 → 开发配置自测 → 项目经理验证 → 商务(条件) → GM(条件) → BU总审核(必经) → 正式发布 → 发布结果通知
+            标准流程：OA需求登记(正式需求) → 配置申请 → 开发配置自测 → 项目经理验证 → 商务(条件) → GM(条件) → BU总审核(必经) → 正式发布 → 发布结果通知
           </span>
         </div>
 
@@ -573,8 +583,45 @@ export function RequestListView({
   );
 }
 
+type UnifiedTemplateMode = 'normal' | 'batch' | 'launch';
+
+function resolveInitialMode(req: ApprovalRequest | null): UnifiedTemplateMode {
+  if (!req) return 'normal';
+  if (req.requestType === '多平台批量配置') return 'batch';
+  if (req.requestType === '平台上线申请') return 'launch';
+  return 'normal';
+}
+
+function createDefaultLaunchRow(): PlatformLaunchDetail {
+  return {
+    id: `PLD-${Date.now().toString().slice(-4)}`,
+    platformName: '南通市新电子交易平台',
+    province: '江苏省',
+    platformType: '公共资源交易平台',
+    accessUrl: 'https://ntggzy.nantong.gov.cn',
+    projectName: '南通市公共资源交易平台（新系统）',
+    caName: '国信CA / 江苏CA',
+    supportsBzt: true,
+    supportsCert: true,
+    supportsCloudCert: true,
+    supportsTender: true,
+    capabilityDesc: '支持企业证书/云证书在线新办、续期、移动扫码签章与标讯订阅',
+    caPublicPrice: '企业证书 300元/年；个人证书 100元/年',
+    tenderPackage: '基础标讯免费；订阅推送包 198元/年',
+    billingMode: '按年订阅（客户端在线支付）',
+    commercialNote: '统一公开售价，不含任何内部结算比例',
+    supportPhone: '400-928-0095',
+    caReviewPhone: '400-998-0000',
+    invoicePhone: '400-998-0000 转 2',
+    handlingGuide: '1. 登录标证通APP选择对应平台；\n2. 在线提交资料与支付；\n3. 审核通过后即可使用。',
+    standardReply: '您好，该平台已正式支持标证通，企业证书公开售价300元/年。',
+    releaseStatus: '待发布',
+  };
+}
+
 export function NewRequestWizardView({
   editingRequest,
+  platforms = [],
   configItems,
   workflowTemplates,
   levelRules,
@@ -586,6 +633,7 @@ export function NewRequestWizardView({
   onCancel,
 }: {
   editingRequest: ApprovalRequest | null;
+  platforms?: PlatformCatalogItem[];
   configItems: ConfigItem[];
   workflowTemplates: WorkflowTemplate[];
   levelRules: ApprovalLevelRule[];
@@ -606,9 +654,27 @@ export function NewRequestWizardView({
     return oaDemands.find((d) => d.status === '待产品发起申请') || oaDemands[0];
   }, [editingRequest, initialOaDemandNo, oaDemands]);
 
+  const configurableItems = useMemo(
+    () => configItems.filter((c) => c.status === '启用' && c.dataSource === '标证通管理端'),
+    [configItems]
+  );
+
+  const [mode, setMode] = useState<UnifiedTemplateMode>(() => resolveInitialMode(editingRequest));
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [demandSource, setDemandSource] = useState<DemandSourceType>(
+    editingRequest?.demandSource ||
+      (editingRequest?.requestType === '日常信息变更' ? '日常信息变更' : '正式业务需求')
+  );
+  const [infoSource, setInfoSource] = useState(editingRequest?.infoSource || '客服反馈');
+  const [businessOwner, setBusinessOwner] = useState<'项目组' | '商务' | '项目组与商务'>(
+    editingRequest?.businessOwner || '项目组'
+  );
+  const [ownerConfirmMaterial, setOwnerConfirmMaterial] = useState(
+    editingRequest?.ownerConfirmMaterial || ''
+  );
+
   const [oaRequestNo, setOaRequestNo] = useState(
-    editingRequest?.oaRequestNo || initialOaDemandNo || initialMatchedOa?.oaRequestNo || ''
+    editingRequest?.oaRequestNo ?? (initialOaDemandNo || initialMatchedOa?.oaRequestNo || '')
   );
   const [title, setTitle] = useState(
     editingRequest?.title ||
@@ -623,8 +689,12 @@ export function NewRequestWizardView({
   const [relatedCa, setRelatedCa] = useState(
     editingRequest?.relatedCa || initialMatchedOa?.relatedCa || '国信CA、江苏CA'
   );
-  const [requestType, setRequestType] = useState<ApprovalRequest['requestType']>(
-    editingRequest?.requestType || '普通配置变更'
+  const [normalRequestType, setNormalRequestType] = useState<ApprovalRequest['requestType']>(
+    editingRequest?.requestType &&
+      editingRequest.requestType !== '多平台批量配置' &&
+      editingRequest.requestType !== '平台上线申请'
+      ? editingRequest.requestType
+      : '普通配置变更'
   );
   const [workflowTemplateId, setWorkflowTemplateId] = useState<string>(
     editingRequest?.workflowTemplateId ||
@@ -634,7 +704,11 @@ export function NewRequestWizardView({
   );
   const [involvesPricingOrBusiness, setInvolvesPricingOrBusiness] = useState<boolean>(
     editingRequest?.involvesPricingOrBusiness ??
-      (initialOaDemandNo ? Boolean(initialMatchedOa?.involvesPricingOrBusiness) : false)
+      (editingRequest?.requestType === '平台上线申请'
+        ? true
+        : initialOaDemandNo
+          ? Boolean(initialMatchedOa?.involvesPricingOrBusiness)
+          : false)
   );
   const [involvesContractOrProfitShare, setInvolvesContractOrProfitShare] = useState<boolean>(
     editingRequest?.involvesContractOrProfitShare ?? false
@@ -657,24 +731,59 @@ export function NewRequestWizardView({
   const [designatedVerifierPhone, setDesignatedVerifierPhone] = useState(
     editingRequest?.designatedVerifierPhone || initialMatchedOa?.pmPhone || '13812345678'
   );
-
   const [plannedTime, setPlannedTime] = useState(
     editingRequest?.plannedTime ||
-      (initialMatchedOa?.expectedLaunchDate ? `${initialMatchedOa.expectedLaunchDate} 20:00` : '2026-12-18 20:00')
+      (initialMatchedOa?.expectedLaunchDate
+        ? `${initialMatchedOa.expectedLaunchDate} 20:00`
+        : '2026-12-25 20:00')
   );
   const [contact, setContact] = useState(editingRequest?.contact || currentUser.phone);
   const [background, setBackground] = useState(
-    editingRequest?.background || (initialOaDemandNo && initialMatchedOa ? initialMatchedOa.demandSummary : '')
+    editingRequest?.background ||
+      (initialOaDemandNo && initialMatchedOa ? initialMatchedOa.demandSummary : '')
   );
   const [reason, setReason] = useState(
-    editingRequest?.reason || (initialOaDemandNo && initialMatchedOa ? initialMatchedOa.demandSummary : '')
+    editingRequest?.reason ||
+      (initialOaDemandNo && initialMatchedOa ? initialMatchedOa.demandSummary : '')
   );
   const [impactScope, setImpactScope] = useState(
     editingRequest?.impactScope || '客户端登录与CA业务办理'
   );
 
+  // Mode 1: Normal config items
   const [selectedItems, setSelectedItems] = useState<RequestConfigChangeItem[]>(
-    editingRequest?.items || []
+    editingRequest?.items && resolveInitialMode(editingRequest) === 'normal'
+      ? editingRequest.items
+      : []
+  );
+
+  // Mode 2: Batch multi-platform state
+  const [batchConfigId, setBatchConfigId] = useState<string>(
+    editingRequest?.batchDetails?.[0]?.configId || configurableItems[0]?.id || ''
+  );
+  const [batchPlatformIds, setBatchPlatformIds] = useState<string[]>(() => {
+    if (editingRequest?.batchDetails?.length) {
+      return editingRequest.batchDetails.map((d) => d.platformId);
+    }
+    return [platforms[3]?.id, platforms[4]?.id].filter(Boolean);
+  });
+  const [batchUnifiedValue, setBatchUnifiedValue] = useState<string>(
+    editingRequest?.batchDetails?.[0]?.afterValue || '是（默认优先标证通扫码）'
+  );
+  const [batchOverrides, setBatchOverrides] = useState<Record<string, string>>(() => {
+    if (!editingRequest?.batchDetails?.length) return {};
+    const map: Record<string, string> = {};
+    for (const d of editingRequest.batchDetails) {
+      map[d.platformId] = d.afterValue;
+    }
+    return map;
+  });
+
+  // Mode 3: Platform launch state
+  const [launchRows, setLaunchRows] = useState<PlatformLaunchDetail[]>(() =>
+    editingRequest?.platformLaunchDetails?.length
+      ? editingRequest.platformLaunchDetails
+      : [createDefaultLaunchRow()]
   );
 
   const [impactAssessment, setImpactAssessment] = useState(
@@ -686,7 +795,7 @@ export function NewRequestWizardView({
       affectsOtherSystems: false,
       needsNotification: true,
       riskDescription: '变更配置前已评估客户端及现网运行兼容性。',
-      rollbackPlan: '保留原配置值快照，如验证异常可发起回退操作。',
+      rollbackPlan: '保留原配置值快照，如验证或发布异常可仅回退受影响范围。',
       testVerificationPlan: '执行后在测试环境按自测与PM 5项验证清单逐项核验。',
     }
   );
@@ -697,31 +806,56 @@ export function NewRequestWizardView({
   const [errorMsg, setErrorMsg] = useState('');
   const [showOpsGuardNotice, setShowOpsGuardNotice] = useState(false);
 
-  const highestRisk: RiskLevel = useMemo(
-    () => computeHighestRiskLevel(selectedItems),
-    [selectedItems]
+  // Derived active request type & selected batch details
+  const effectiveRequestType: ApprovalRequest['requestType'] = useMemo(() => {
+    if (mode === 'batch') return '多平台批量配置';
+    if (mode === 'launch') return '平台上线申请';
+    if (demandSource === '日常信息变更' && normalRequestType === '普通配置变更') {
+      return '日常信息变更';
+    }
+    return normalRequestType;
+  }, [mode, demandSource, normalRequestType]);
+
+  const effectivePricingRequired = mode === 'launch' ? true : involvesPricingOrBusiness;
+  const selectedBatchConfig = configurableItems.find((c) => c.id === batchConfigId);
+  const selectedBatchPlatforms = useMemo(
+    () => platforms.filter((p) => batchPlatformIds.includes(p.id)),
+    [platforms, batchPlatformIds]
   );
+
+  const highestRisk: RiskLevel = useMemo(() => {
+    if (mode === 'launch') return '三级';
+    if (mode === 'batch') return selectedBatchConfig?.riskLevel || '二级';
+    return computeHighestRiskLevel(selectedItems);
+  }, [mode, selectedBatchConfig, selectedItems]);
 
   const matchedTemplate = useMemo(
     () =>
       matchWorkflowTemplate({
         templates: workflowTemplates,
-        preferredTemplateId: workflowTemplateId,
-        involvesPricingOrBusiness,
-        requestType,
+        preferredTemplateId: mode === 'normal' ? workflowTemplateId : undefined,
+        involvesPricingOrBusiness: effectivePricingRequired,
+        requestType: effectiveRequestType,
       }),
-    [workflowTemplates, workflowTemplateId, involvesPricingOrBusiness, requestType]
+    [workflowTemplates, workflowTemplateId, effectivePricingRequired, effectiveRequestType, mode]
   );
 
   const resolvedPlan = useMemo(
     () =>
       resolveWorkflowPlan({
         template: matchedTemplate,
-        involvesPricingOrBusiness,
+        involvesPricingOrBusiness: effectivePricingRequired,
         involvesContractOrProfitShare,
         highestRiskLevel: highestRisk,
+        requestType: effectiveRequestType,
       }),
-    [matchedTemplate, involvesPricingOrBusiness, involvesContractOrProfitShare, highestRisk]
+    [
+      matchedTemplate,
+      effectivePricingRequired,
+      involvesContractOrProfitShare,
+      highestRisk,
+      effectiveRequestType,
+    ]
   );
 
   const matchedFlow = useMemo(
@@ -734,15 +868,51 @@ export function NewRequestWizardView({
       buildInitialStageTimeline({
         plan: resolvedPlan,
         pmName: designatedVerifierName || DEFAULT_ROLE_ASSIGNEE.project_manager,
-        oaRequestNo,
+        oaRequestNo: demandSource === '正式业务需求' ? oaRequestNo : undefined,
+        demandSource,
+        infoSource,
         applicant: editingRequest?.applicant || currentUser.name,
         developerName: DEFAULT_ROLE_ASSIGNEE.developer,
         designatedVerifierName: designatedVerifierName || DEFAULT_ROLE_ASSIGNEE.project_manager,
         submittedAt: nowTimestamp(),
         submitted: true,
       }),
-    [resolvedPlan, oaRequestNo, editingRequest, currentUser.name, designatedVerifierName]
+    [
+      resolvedPlan,
+      demandSource,
+      oaRequestNo,
+      infoSource,
+      editingRequest,
+      currentUser.name,
+      designatedVerifierName,
+    ]
   );
+
+  const switchMode = (nextMode: UnifiedTemplateMode) => {
+    setMode(nextMode);
+    setErrorMsg('');
+    if (nextMode === 'launch') {
+      setDemandSource('正式业务需求');
+      setInvolvesPricingOrBusiness(true);
+      setBusinessOwner('项目组与商务');
+      setBusinessScenario('平台首次上线（PM审核必经 + 商务审核必经 + GM条件 + BU总固定必经）');
+      setImpactAssessment((prev) => ({
+        ...prev,
+        affectsClientBusiness: true,
+        affectsCertHandling: true,
+        affectsSealAndCa: true,
+        rollbackPlan: '发布失败保持未上线状态，不展示给客服速查表。',
+      }));
+    } else if (nextMode === 'batch') {
+      setBusinessScenario('多平台批量配置（整单统一审批，分平台独立发布）');
+      setImpactAssessment((prev) => ({
+        ...prev,
+        rollbackPlan: '单个平台发布失败仅回滚该平台，不影响其他已成功平台。',
+      }));
+    } else {
+      setBusinessScenario('常规业务参数调整');
+    }
+  };
 
   const applySelectedOaDemand = (selectedNo: string) => {
     setOaRequestNo(selectedNo);
@@ -753,7 +923,9 @@ export function NewRequestWizardView({
       setRelatedCa(matched.relatedCa);
       setDesignatedVerifierName(matched.pmName);
       setDesignatedVerifierPhone(matched.pmPhone);
-      setInvolvesPricingOrBusiness(matched.involvesPricingOrBusiness);
+      if (mode !== 'launch') {
+        setInvolvesPricingOrBusiness(matched.involvesPricingOrBusiness);
+      }
       if (!title.trim()) setTitle(matched.demandTitle);
       if (!reason.trim()) setReason(matched.demandSummary);
       if (!background.trim()) setBackground(matched.demandSummary);
@@ -809,13 +981,19 @@ export function NewRequestWizardView({
   };
 
   const addMockAttachment = (category: RequestAttachmentItem['category']) => {
+    const samplePrefix =
+      mode === 'batch'
+        ? `批量${selectedBatchPlatforms.length}平台`
+        : mode === 'launch'
+          ? launchRows[0]?.platformName || '新平台上线'
+          : projectName;
     const sampleNames: Record<RequestAttachmentItem['category'], string> = {
-      '项目接入信息确认表V4.3': `${projectName}_项目接入信息确认表V4.3.docx`,
-      需求说明: `${projectName}_配置变更需求说明.docx`,
-      测试报告: `${projectName}_功能联调与测试报告.pdf`,
-      商务确认材料: `${projectName}_三方商务确认函.pdf`,
-      价格依据材料: `${projectName}_收费标准物价依据说明.pdf`,
-      普通附件: '补充说明截图.png',
+      '项目接入信息确认表V4.3': `${samplePrefix}_项目接入信息确认表V4.3.docx`,
+      需求说明: `${samplePrefix}_配置变更需求说明.docx`,
+      测试报告: `${samplePrefix}_功能联调与测试报告.pdf`,
+      商务确认材料: `${samplePrefix}_三方商务确认函.pdf`,
+      价格依据材料: `${samplePrefix}_收费标准物价依据说明.pdf`,
+      普通附件: '责任方确认材料截图.png',
     };
     setAttachments((prev) => [
       ...prev,
@@ -826,7 +1004,7 @@ export function NewRequestWizardView({
         fileSize: '512 KB',
         uploaderName: currentUser.name,
         uploadedAt: nowTimestamp(),
-        note: '普通附件（仅保留文件留痕，无AI解析）',
+        note: '普通附件（仅保留文件留痕，不自动解析）',
       },
     ]);
   };
@@ -839,36 +1017,133 @@ export function NewRequestWizardView({
       opsMatters.payee ||
       opsMatters.settlement ||
       involvesContractOrProfitShare;
+    const finalOaNo = demandSource === '正式业务需求' ? oaRequestNo.trim() : '';
+
+    let computedItems: RequestConfigChangeItem[] = selectedItems;
+    let computedProjectName = projectName;
+    let computedPlatformName = platformName.trim() || projectName;
+    let computedCa = relatedCa.trim() || '国信CA';
+    let computedTitle = title.trim();
+    let computedImpactScope = impactScope;
+    let batchDetails: BatchPlatformConfigDetail[] | undefined;
+    let platformLaunchDetails: PlatformLaunchDetail[] | undefined;
+    let sourceLabel: ApprovalRequest['source'] = editingRequest?.source || '手动新建';
+    let reqId = editingRequest?.id || `CFG-${Date.now().toString().slice(-6)}`;
+
+    if (mode === 'batch' && selectedBatchConfig) {
+      if (!editingRequest?.id) reqId = `CFG-B-${Date.now().toString().slice(-5)}`;
+      sourceLabel = '多平台批量';
+      batchDetails = selectedBatchPlatforms.map((p, i) => ({
+        id: `BD-${Date.now().toString().slice(-4)}-${i}`,
+        platformId: p.id,
+        platformName: p.platformName,
+        projectName: p.projectName,
+        province: p.province,
+        caName: p.caName,
+        configId: selectedBatchConfig.id,
+        configCode: selectedBatchConfig.code,
+        configName: selectedBatchConfig.name,
+        beforeValue: selectedBatchConfig.currentValue || '当前默认配置',
+        afterValue: batchOverrides[p.id]?.trim() || batchUnifiedValue.trim(),
+        changeStatus: isDraft ? '待审批' : '待审批',
+        releaseStatus: '待发布',
+      }));
+      computedProjectName =
+        selectedBatchPlatforms.length > 0
+          ? `${selectedBatchPlatforms[0].projectName.slice(0, 6)}等（${selectedBatchPlatforms.length}平台批量）`
+          : projectName;
+      computedPlatformName = selectedBatchPlatforms
+        .map((p) => p.platformName.slice(0, 6))
+        .join('、');
+      computedCa = Array.from(new Set(selectedBatchPlatforms.map((p) => p.caName))).join(' / ');
+      computedTitle =
+        computedTitle ||
+        `【批量配置】${selectedBatchPlatforms.length}个平台 - ${selectedBatchConfig.name}`;
+      computedImpactScope = `涉及 ${selectedBatchPlatforms.length} 个平台（${selectedBatchPlatforms.map((p) => p.projectName).join('、')}）`;
+      computedItems = [
+        {
+          configId: selectedBatchConfig.id,
+          configCode: selectedBatchConfig.code,
+          configName: selectedBatchConfig.name,
+          categoryName: selectedBatchConfig.categoryName,
+          riskLevel: highestRisk,
+          affectsClient: selectedBatchConfig.affectsClient,
+          dataSource: '标证通管理端',
+          beforeValue: selectedBatchConfig.currentValue,
+          afterValue: `${batchUnifiedValue.trim()}（${selectedBatchPlatforms.length}平台明细）`,
+          changeReason: reason.trim() || '多平台批量配置调整',
+        },
+      ];
+    } else if (mode === 'launch') {
+      if (!editingRequest?.id) reqId = `CFG-L-${Date.now().toString().slice(-5)}`;
+      sourceLabel = '平台上线';
+      platformLaunchDetails = launchRows;
+      computedProjectName = launchRows.map((p) => p.projectName).join(' / ');
+      computedPlatformName = launchRows.map((p) => p.platformName).join('、');
+      computedCa = Array.from(new Set(launchRows.map((p) => p.caName))).join(' / ');
+      computedTitle =
+        computedTitle ||
+        `【平台上线】${launchRows[0]?.platformName || '新平台'}${launchRows.length > 1 ? `等${launchRows.length}个平台` : ''}首次上线申请`;
+      computedImpactScope = `首次上线 ${launchRows.length} 个交易平台`;
+      computedItems = [
+        {
+          configId: `cfg-launch-${Date.now().toString().slice(-4)}`,
+          configCode: 'PLATFORM_LAUNCH',
+          configName: `平台首次上线（${launchRows.length}个平台）`,
+          categoryName: '客户端业务影响类',
+          riskLevel: '三级',
+          affectsClient: true,
+          dataSource: '标证通管理端',
+          beforeValue: '未上线',
+          afterValue: computedPlatformName,
+          changeReason: reason.trim() || '新签约平台首次正式上线',
+        },
+      ];
+    } else {
+      computedTitle = computedTitle || `${projectName} - ${effectiveRequestType}`;
+    }
+
     return {
-      id: editingRequest?.id || `CFG-${Date.now().toString().slice(-6)}`,
-      oaRequestNo: oaRequestNo.trim() || `OA-REQ-${Date.now().toString().slice(-6)}`,
-      title: title.trim() || `${projectName} - 配置变更申请`,
-      projectName,
-      platformName: platformName.trim() || projectName,
-      relatedCa: relatedCa.trim() || '国信CA',
+      id: reqId,
+      oaRequestNo: finalOaNo,
+      title: computedTitle,
+      projectName: computedProjectName,
+      platformName: computedPlatformName,
+      relatedCa: computedCa,
       businessScenario: businessScenario.trim() || '常规业务参数调整',
       applicant: editingRequest?.applicant || currentUser.name,
       applicantAccount: editingRequest?.applicantAccount || currentUser.account,
       contact,
-      requestType,
-      involvesPricingOrBusiness,
+      requestType: effectiveRequestType,
+      demandSource,
+      infoSource: demandSource === '日常信息变更' ? infoSource : 'OA正式需求单',
+      businessOwner,
+      ownerConfirmMaterial:
+        demandSource === '日常信息变更'
+          ? ownerConfirmMaterial.trim() || attachments[0]?.fileName || '责任方确认截图'
+          : attachments[0]?.fileName || '',
+      involvesPricingOrBusiness: effectivePricingRequired,
       involvesContractOrProfitShare: anyOps,
       opsMatters: anyOps ? { ...opsMatters } : undefined,
       contractValidationStatus: anyOps ? '待运营核实' : '不涉及运营核实事项',
       workflowTemplateId: matchedTemplate.id,
       workflowTemplateName: matchedTemplate.name,
-      designatedVerifierName: designatedVerifierName.trim() || DEFAULT_ROLE_ASSIGNEE.project_manager,
+      designatedVerifierName:
+        designatedVerifierName.trim() || DEFAULT_ROLE_ASSIGNEE.project_manager,
       designatedVerifierPhone: designatedVerifierPhone.trim() || '13812345678',
       plannedTime,
-      background: background.trim() || '按业务与项目运行需要申请调整配置参数。',
+      background:
+        background.trim() || reason.trim() || '按业务与项目运行需要申请调整配置参数。',
       reason: reason.trim() || '优化客户端使用体验及业务合规性。',
-      impactScope,
-      source: editingRequest?.source || '手动新建',
+      impactScope: computedImpactScope,
+      source: sourceLabel,
       sourceVersionId: editingRequest?.sourceVersionId,
-      items: selectedItems,
+      items: computedItems,
+      batchDetails,
+      platformLaunchDetails,
       highestRiskLevel: highestRisk,
       categorySummary:
-        Array.from(new Set(selectedItems.map((i) => i.categoryName))).join('、') ||
+        Array.from(new Set(computedItems.map((i) => i.categoryName))).join('、') ||
         '客户端业务影响类',
       status: isDraft ? '待提交' : '开发配置自测中',
       currentNodeName: isDraft ? '待提交（草稿）' : '开发配置自测（测试环境实施与自测）',
@@ -876,10 +1151,13 @@ export function NewRequestWizardView({
       stageTimeline: buildInitialStageTimeline({
         plan: resolvedPlan,
         pmName: designatedVerifierName.trim() || DEFAULT_ROLE_ASSIGNEE.project_manager,
-        oaRequestNo: oaRequestNo.trim(),
+        oaRequestNo: finalOaNo || undefined,
+        demandSource,
+        infoSource,
         applicant: editingRequest?.applicant || currentUser.name,
         developerName: DEFAULT_ROLE_ASSIGNEE.developer,
-        designatedVerifierName: designatedVerifierName.trim() || DEFAULT_ROLE_ASSIGNEE.project_manager,
+        designatedVerifierName:
+          designatedVerifierName.trim() || DEFAULT_ROLE_ASSIGNEE.project_manager,
         submittedAt: ts,
         submitted: !isDraft,
       }),
@@ -887,19 +1165,37 @@ export function NewRequestWizardView({
       attachments,
       submittedAt: ts,
       updatedAt: ts,
-      opsSyncStatus: anyOps ? '待提交后通过OA通知运营中心对账专员' : '不涉及运营核实事项',
+      opsSyncStatus: anyOps ? '已通过OA通知运营中心对账专员' : '不涉及运营核实事项',
     };
+  };
+
+  const validateStep2 = (): { valid: boolean; error?: string } => {
+    if (mode === 'batch') {
+      if (!selectedBatchConfig) return { valid: false, error: '请选择要批量变更的配置项' };
+      if (selectedBatchPlatforms.length === 0)
+        return { valid: false, error: '请至少选择一个目标平台' };
+      if (
+        !batchUnifiedValue.trim() &&
+        selectedBatchPlatforms.some((p) => !batchOverrides[p.id]?.trim())
+      ) {
+        return { valid: false, error: '请统一设置目标配置值或为各平台分别填写目标值' };
+      }
+      return { valid: true };
+    }
+    if (mode === 'launch') {
+      if (launchRows.some((r) => !r.platformName.trim() || !r.projectName.trim())) {
+        return { valid: false, error: '请完善每个上线平台的「平台名称」和「关联项目」' };
+      }
+      return { valid: true };
+    }
+    return validateNewRequestItems(selectedItems);
   };
 
   const handleNext = () => {
     setErrorMsg('');
     if (step === 1) {
-      if (!oaRequestNo.trim()) {
-        setErrorMsg('请关联或输入有效的 OA需求单号（需先在OA完成需求登记）');
-        return;
-      }
-      if (!title.trim()) {
-        setErrorMsg('请填写配置申请标题');
+      if (demandSource === '正式业务需求' && !oaRequestNo.trim()) {
+        setErrorMsg('正式业务需求需关联或输入有效的 OA需求单号；日常信息变更请切换需求来源');
         return;
       }
       if (!designatedVerifierName.trim() || !designatedVerifierPhone.trim()) {
@@ -908,9 +1204,9 @@ export function NewRequestWizardView({
       }
       setStep(2);
     } else if (step === 2) {
-      const check = validateNewRequestItems(selectedItems);
+      const check = validateStep2();
       if (!check.valid) {
-        setErrorMsg(check.error || '请完善配置项变更信息');
+        setErrorMsg(check.error || '请完善变更明细信息');
         return;
       }
       setStep(3);
@@ -924,18 +1220,12 @@ export function NewRequestWizardView({
   };
 
   const handleSaveDraftClick = () => {
-    const payload = buildPayload(true);
-    onSaveDraft(payload, editingRequest?.id);
+    onSaveDraft(buildPayload(true), editingRequest?.id);
   };
 
   const handleSubmitClick = () => {
-    if (!oaRequestNo.trim()) {
-      setErrorMsg('请关联或输入有效的 OA需求单号');
-      setStep(1);
-      return;
-    }
-    if (!title.trim()) {
-      setErrorMsg('请填写配置申请标题');
+    if (demandSource === '正式业务需求' && !oaRequestNo.trim()) {
+      setErrorMsg('正式业务需求请填写关联 OA需求单号');
       setStep(1);
       return;
     }
@@ -944,25 +1234,45 @@ export function NewRequestWizardView({
       setStep(1);
       return;
     }
-    const check = validateNewRequestItems(selectedItems);
+    const check = validateStep2();
     if (!check.valid) {
-      setErrorMsg(check.error || '请完善配置项信息');
+      setErrorMsg(check.error || '请完善变更明细信息');
       setStep(2);
       return;
     }
-    const payload = buildPayload(false);
-    onSubmitRequest(payload, editingRequest?.id);
+    if (!impactAssessment.rollbackPlan.trim()) {
+      setErrorMsg('请填写回退方案');
+      setStep(3);
+      return;
+    }
+    onSubmitRequest(buildPayload(false), editingRequest?.id);
   };
 
   const stepLabels = [
-    { num: 1 as const, label: '1. 基本信息与工作流策略' },
-    { num: 2 as const, label: '2. 配置项与目标值' },
-    { num: 3 as const, label: '3. 影响评估与验证计划' },
+    { num: 1 as const, label: '1. 申请类型与基本信息' },
+    {
+      num: 2 as const,
+      label:
+        mode === 'batch'
+          ? '2. 多平台配置明细'
+          : mode === 'launch'
+            ? '2. 平台上线信息填报'
+            : '2. 配置项与目标值',
+    },
+    { num: 3 as const, label: '3. 影响评估与回退预案' },
     { num: 4 as const, label: '4. 佐证附件与路线确认' },
   ];
 
+  const summaryBadgeText =
+    mode === 'batch'
+      ? `批量 ${selectedBatchPlatforms.length} 个平台`
+      : mode === 'launch'
+        ? `上线 ${launchRows.length} 个平台`
+        : `已选 ${selectedItems.length} 项`;
+
   return (
     <div className="space-y-3">
+      {/* 统一页头 */}
       <div className="bg-white border border-[#dce4ec] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <button
@@ -976,22 +1286,80 @@ export function NewRequestWizardView({
           </button>
           <div>
             <h1 className="text-sm font-bold text-[#222222]">
-              {editingRequest ? `编辑配置申请（${editingRequest.id}）` : '新建配置申请'}
+              {editingRequest
+                ? `编辑配置申请（${editingRequest.id}）`
+                : '配置申请单（统一模板）'}
             </h1>
             <p className="text-xs text-[#64748b]">
-              按所选工作流与是否涉及价格/商务事项自动编排流程节点 · 运营平台合同数据仅支持只读核验
+              统一承载普通配置变更、多平台批量配置与平台上线申请 · 不接入运营对账平台数据，涉运营事项仅通过OA通知
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <RiskTag level={highestRisk} />
-          <span className="text-xs text-[#64748b]">
-            已选 <strong className="text-[#222222]">{selectedItems.length}</strong> 项
+          <span className="px-2 py-0.5 text-[11px] bg-[#eff6ff] border border-[#bfdbfe] text-[#115599] font-medium rounded-[2px]">
+            {effectiveRequestType}
           </span>
+          <RiskTag level={highestRisk} />
+          <span className="text-xs text-[#64748b]">{summaryBadgeText}</span>
         </div>
       </div>
 
+      {/* 统一申请类型模板切换条（合并原三个独立入口） */}
+      <div className="bg-white border border-[#dce4ec] p-2.5 grid grid-cols-1 md:grid-cols-3 gap-2">
+        {[
+          {
+            key: 'normal' as const,
+            title: '普通配置变更',
+            desc: '单平台参数调整、日常信息变更（免OA）、价格或版本恢复',
+            icon: FilePlus2,
+          },
+          {
+            key: 'batch' as const,
+            title: '多平台批量配置',
+            desc: '一张主申请单整单统一审批，正式发布阶段逐平台独立记录结果',
+            icon: Layers,
+          },
+          {
+            key: 'launch' as const,
+            title: '平台上线申请',
+            desc: '单/多平台首次上线，PM与商务均必经审核 + BU总固定必经',
+            icon: Rocket,
+          },
+        ].map((card) => {
+          const Icon = card.icon;
+          const active = mode === card.key;
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => switchMode(card.key)}
+              className={`px-3 py-2.5 text-left rounded-[2px] border transition-colors flex items-start gap-2.5 ${
+                active
+                  ? 'bg-[#eff6ff] border-[#2d8cf0] text-[#1e3a8a]'
+                  : 'bg-[#fcfdff] border-[#dce4ec] text-[#475569] hover:border-[#93c5fd]'
+              }`}
+            >
+              <Icon
+                className={`w-4 h-4 mt-0.5 shrink-0 ${active ? 'text-[#2d8cf0]' : 'text-[#64748b]'}`}
+              />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold flex items-center gap-1.5">
+                  <span>{card.title}</span>
+                  {active && (
+                    <span className="px-1.5 py-0 text-[10px] bg-[#2d8cf0] text-white rounded-[2px]">
+                      当前模板
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] opacity-85 mt-0.5 leading-snug">{card.desc}</div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 步骤条 */}
       <div className="bg-white border border-[#dce4ec] px-3.5 py-2.5 grid grid-cols-2 md:grid-cols-4 gap-2">
         {stepLabels.map((s) => (
           <button
@@ -1026,7 +1394,7 @@ export function NewRequestWizardView({
           <div className="flex items-center gap-2">
             <Lock className="w-4 h-4 shrink-0" />
             <span>
-              该配置项来源于「运营对账平台」（合同、分润比例、收款方等财务结算信息），在标证通管理端仅支持只读展示，禁止发起修改申请。
+              营收对账平台独立运行，本系统不读取、不同步、不修改其数据。如需通知运营中心处理合同/分润/收款方/结算，请在下方勾选「涉及运营核实事项」，提交时将与其他人员一起通过OA通知，运营自行前往营收对账平台操作，无需在管理端做反馈。
             </span>
           </div>
           <button
@@ -1042,119 +1410,216 @@ export function NewRequestWizardView({
       <div className="bg-white border border-[#dce4ec] p-4 text-xs space-y-4">
         {step === 1 && (
           <div className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              <div className="md:col-span-2 p-3 bg-[#f0f7ff] border border-[#bfdbfe] rounded-[2px] grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-medium text-[#1e3a8a]">
-                    关联OA需求单（选择后自动回填项目与PM信息） <span className="text-[#e04844]">*</span>
+            {/* 统一需求来源与 OA 联动区块 */}
+            <div className="p-3 bg-[#f0f7ff] border border-[#bfdbfe] rounded-[2px] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className="font-semibold text-[#1e3a8a]">需求来源 *</span>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="demandSource"
+                      checked={demandSource === '正式业务需求'}
+                      onChange={() => setDemandSource('正式业务需求')}
+                      className="accent-[#2d8cf0]"
+                    />
+                    <span>正式业务需求（关联OA需求单）</span>
                   </label>
-                  <select
-                    aria-label="选择OA需求单"
-                    value={oaDemands.some((d) => d.oaRequestNo === oaRequestNo) ? oaRequestNo : ''}
-                    onChange={(e) => {
-                      if (e.target.value) applySelectedOaDemand(e.target.value);
-                    }}
-                    className="w-full h-8 px-2.5 border border-[#93c5fd] rounded-[2px] bg-white"
+                  <label
+                    className={`inline-flex items-center gap-1.5 ${
+                      mode === 'launch' ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                    }`}
                   >
-                    <option value="">-- 手动输入或选择已登记的OA需求 --</option>
-                    {oaDemands.map((d) => (
-                      <option key={d.id} value={d.oaRequestNo}>
-                        {d.oaRequestNo} | {d.demandTitle}（{d.status}）
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="font-medium text-[#1e3a8a]">
-                    OA需求单号 <span className="text-[#e04844]">*</span>
+                    <input
+                      type="radio"
+                      name="demandSource"
+                      disabled={mode === 'launch'}
+                      checked={demandSource === '日常信息变更'}
+                      onChange={() => setDemandSource('日常信息变更')}
+                      className="accent-[#2d8cf0]"
+                    />
+                    <span>日常信息变更（免登记OA需求单）</span>
                   </label>
-                  <input
-                    type="text"
-                    value={oaRequestNo}
-                    onChange={(e) => setOaRequestNo(e.target.value)}
-                    placeholder="如：OA-REQ-20260412-001"
-                    className="w-full h-8 px-2.5 border border-[#93c5fd] rounded-[2px] bg-white font-mono-tabular"
-                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[#475569]">业务责任方：</span>
+                  <select
+                    value={businessOwner}
+                    onChange={(e) =>
+                      setBusinessOwner(e.target.value as '项目组' | '商务' | '项目组与商务')
+                    }
+                    className="h-7 px-2 border border-[#93c5fd] rounded-[2px] bg-white"
+                  >
+                    <option value="项目组">项目组</option>
+                    <option value="商务">商务</option>
+                    <option value="项目组与商务">项目组与商务</option>
+                  </select>
                 </div>
               </div>
 
+              {demandSource === '正式业务需求' ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="font-medium text-[#1e3a8a]">
+                      关联OA需求单（选择后自动回填项目与PM信息）
+                    </label>
+                    <select
+                      aria-label="选择OA需求单"
+                      value={
+                        oaDemands.some((d) => d.oaRequestNo === oaRequestNo) ? oaRequestNo : ''
+                      }
+                      onChange={(e) => {
+                        if (e.target.value) applySelectedOaDemand(e.target.value);
+                      }}
+                      className="w-full h-8 px-2.5 border border-[#93c5fd] rounded-[2px] bg-white"
+                    >
+                      <option value="">-- 手动输入或选择已登记的OA需求 --</option>
+                      {oaDemands.map((d) => (
+                        <option key={d.id} value={d.oaRequestNo}>
+                          {d.oaRequestNo} | {d.demandTitle}（{d.status}）
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-[#1e3a8a]">
+                      OA需求单号 <span className="text-[#e04844]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={oaRequestNo}
+                      onChange={(e) => setOaRequestNo(e.target.value)}
+                      placeholder="如：OA-REQ-20260412-001"
+                      className="w-full h-8 px-2.5 border border-[#93c5fd] rounded-[2px] bg-white font-mono-tabular"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="font-medium text-[#1e3a8a]">信息来源（免OA需求） *</label>
+                    <input
+                      type="text"
+                      value={infoSource}
+                      onChange={(e) => setInfoSource(e.target.value)}
+                      placeholder="如：客服反馈 / 交付人员通知 / 项目组电话确认"
+                      className="w-full h-8 px-2.5 border border-[#93c5fd] rounded-[2px] bg-white"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-[#1e3a8a]">责任方确认材料说明</label>
+                    <input
+                      type="text"
+                      value={ownerConfirmMaterial}
+                      onChange={(e) => setOwnerConfirmMaterial(e.target.value)}
+                      placeholder="如：南京CA中心热线变更确认邮件截图.png"
+                      className="w-full h-8 px-2.5 border border-[#93c5fd] rounded-[2px] bg-white"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 统一基础字段区 */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div className="md:col-span-2 space-y-1">
-                <label className="font-medium text-[#222222]">
-                  申请标题 <span className="text-[#e04844]">*</span>
-                </label>
+                <label className="font-medium text-[#222222]">申请标题</label>
                 <input
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="例：南通市公共资源交易平台（新系统） - 扫码登录与互认策略调整"
+                  placeholder={
+                    mode === 'batch'
+                      ? '留空将根据所选平台数量与配置项自动生成'
+                      : mode === 'launch'
+                        ? '留空将根据上线平台名称自动生成'
+                        : '例：南通市公共资源交易平台（新系统） - 扫码登录与互认策略调整'
+                  }
                   className="w-full h-8 px-2.5 border border-[#cfd8e3] rounded-[2px] focus:outline-none focus:border-[#2d8cf0]"
                 />
               </div>
 
+              {mode === 'normal' ? (
+                <>
+                  <div className="space-y-1">
+                    <label className="font-medium text-[#222222]">所属项目 *</label>
+                    <select
+                      value={projectName}
+                      onChange={(e) => {
+                        setProjectName(e.target.value);
+                        setPlatformName(e.target.value);
+                      }}
+                      className="w-full h-8 px-2.5 border border-[#cfd8e3] rounded-[2px] bg-white"
+                    >
+                      {PROJECT_OPTIONS.map((p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-[#222222]">所属平台名称 *</label>
+                    <input
+                      type="text"
+                      value={platformName}
+                      onChange={(e) => setPlatformName(e.target.value)}
+                      className="w-full h-8 px-2.5 border border-[#cfd8e3] rounded-[2px]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-[#222222]">业务子类型</label>
+                    <select
+                      value={normalRequestType}
+                      onChange={(e) => {
+                        const nextType = e.target.value as ApprovalRequest['requestType'];
+                        setNormalRequestType(nextType);
+                        if (nextType === '价格/收费配置变更') {
+                          setInvolvesPricingOrBusiness(true);
+                        }
+                      }}
+                      className="w-full h-8 px-2.5 border border-[#cfd8e3] rounded-[2px] bg-white"
+                    >
+                      <option value="普通配置变更">普通配置变更</option>
+                      <option value="新项目接入">新项目接入</option>
+                      <option value="价格/收费配置变更">价格/收费配置变更</option>
+                      <option value="历史版本恢复">历史版本恢复</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-[#222222]">关联 CA 机构</label>
+                    <input
+                      type="text"
+                      value={relatedCa}
+                      onChange={(e) => setRelatedCa(e.target.value)}
+                      className="w-full h-8 px-2.5 border border-[#cfd8e3] rounded-[2px]"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="md:col-span-2 px-3 py-2 bg-[#f8fafd] border border-[#dce4ec] text-[#475569] flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {mode === 'batch'
+                      ? `涉及平台与CA机构将由「2. 多平台配置明细」勾选的平台自动汇总（当前已选 ${selectedBatchPlatforms.length} 个平台）。`
+                      : `上线平台、项目名称、CA机构及售价将在「2. 平台上线信息填报」中维护（当前 ${launchRows.length} 个上线平台）。`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStep(2)}
+                    className="text-[#2d8cf0] hover:underline font-medium"
+                  >
+                    立即去维护平台明细 →
+                  </button>
+                </div>
+              )}
+
               <div className="space-y-1">
-                <label className="font-medium text-[#222222]">所属项目 *</label>
+                <label className="font-medium text-[#222222]">适用工作流模板</label>
                 <select
-                  value={projectName}
-                  onChange={(e) => {
-                    setProjectName(e.target.value);
-                    setPlatformName(e.target.value);
-                  }}
-                  className="w-full h-8 px-2.5 border border-[#cfd8e3] rounded-[2px] bg-white"
-                >
-                  {PROJECT_OPTIONS.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-medium text-[#222222]">所属平台名称 *</label>
-                <input
-                  type="text"
-                  value={platformName}
-                  onChange={(e) => setPlatformName(e.target.value)}
-                  className="w-full h-8 px-2.5 border border-[#cfd8e3] rounded-[2px]"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-medium text-[#222222]">申请类型 *</label>
-                <select
-                  value={requestType}
-                  onChange={(e) => {
-                    const nextType = e.target.value as ApprovalRequest['requestType'];
-                    setRequestType(nextType);
-                    if (nextType === '价格/收费配置变更') {
-                      setInvolvesPricingOrBusiness(true);
-                    }
-                  }}
-                  className="w-full h-8 px-2.5 border border-[#cfd8e3] rounded-[2px] bg-white"
-                >
-                  <option value="普通配置变更">普通配置变更</option>
-                  <option value="新项目接入">新项目接入</option>
-                  <option value="价格/收费配置变更">价格/收费配置变更</option>
-                  <option value="历史版本恢复">历史版本恢复</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-medium text-[#222222]">关联 CA 机构</label>
-                <input
-                  type="text"
-                  value={relatedCa}
-                  onChange={(e) => setRelatedCa(e.target.value)}
-                  className="w-full h-8 px-2.5 border border-[#cfd8e3] rounded-[2px]"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-medium text-[#222222]">适用工作流模板 *</label>
-                <select
-                  value={workflowTemplateId}
+                  value={matchedTemplate.id}
                   onChange={(e) => setWorkflowTemplateId(e.target.value)}
-                  className="w-full h-8 px-2.5 border border-[#cfd8e3] rounded-[2px] bg-white"
+                  disabled={mode !== 'normal'}
+                  className="w-full h-8 px-2.5 border border-[#cfd8e3] rounded-[2px] bg-white disabled:bg-[#f1f5f9] disabled:text-[#64748b]"
                 >
                   {workflowTemplates
                     .filter((t) => t.status === '启用')
@@ -1206,30 +1671,41 @@ export function NewRequestWizardView({
                   type="text"
                   value={businessScenario}
                   onChange={(e) => setBusinessScenario(e.target.value)}
-                  placeholder="如：年度收费政策调整、新项目首次接入、登录页扫码入口优化"
                   className="w-full h-8 px-2.5 border border-[#cfd8e3] rounded-[2px]"
                 />
               </div>
 
               <div className="md:col-span-2 space-y-2.5 pt-1">
-                <label className="flex items-center gap-2 p-2.5 border border-[#dce4ec] bg-[#f8fafd] cursor-pointer">
+                <label
+                  className={`flex items-center gap-2 p-2.5 border border-[#dce4ec] bg-[#f8fafd] ${
+                    mode === 'launch' ? 'cursor-not-allowed' : 'cursor-pointer'
+                  }`}
+                >
                   <input
                     type="checkbox"
-                    checked={involvesPricingOrBusiness}
+                    checked={effectivePricingRequired}
+                    disabled={mode === 'launch'}
                     onChange={(e) => setInvolvesPricingOrBusiness(e.target.checked)}
                     className="accent-[#2d8cf0]"
                   />
                   <span>
-                    <strong className="text-[#222222]">是否涉及价格、收费标准或其他商务约定</strong>
+                    <strong className="text-[#222222]">
+                      是否涉及价格、收费标准或其他商务约定
+                      {mode === 'launch' && (
+                        <span className="ml-2 text-[11px] text-[#115599]">
+                          （平台上线申请强制必经商务审核）
+                        </span>
+                      )}
+                    </strong>
                     <div className="text-[11px] text-[#64748b]">
-                      勾选后系统自动触发「商务审核」条件节点；无论是否勾选，「BU总审核」均为固定必经
+                      勾选后系统自动触发「商务审核」节点；无论是否勾选，「BU总审核」均为固定必经
                     </div>
                   </span>
                 </label>
 
                 <div className="p-3 border border-[#dce4ec] bg-[#f8fafd] space-y-2">
                   <div className="font-medium text-[#222222]">
-                    涉及运营核实事项（勾选后提交申请时将通过OA通知运营中心对账专员，不建设/不直连运营对账平台）
+                    涉及运营核实事项（随流程一起OA通知运营中心，自行前往营收对账平台操作，无需在管理端反馈）
                   </div>
                   <div className="flex flex-wrap gap-4">
                     {[
@@ -1272,7 +1748,7 @@ export function NewRequestWizardView({
                         onChange={(e) =>
                           setOpsMatters((prev) => ({ ...prev, verifyContent: e.target.value }))
                         }
-                        placeholder="请填写需要运营中心对账专员线下核实的合同/分润/收款方/结算事项说明..."
+                        placeholder="请填写随OA通知发送给运营中心对账专员的合同/分润/收款方/结算说明（对方自行在营收对账平台处理）..."
                         className="w-full p-2 border border-[#cfd8e3] bg-white rounded-[2px]"
                       />
                     </div>
@@ -1286,7 +1762,7 @@ export function NewRequestWizardView({
                   rows={2}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  placeholder="请说明配置变更背景、业务诉求及对应合同依据..."
+                  placeholder="请说明本次申请的业务背景、原因及责任方确认情况..."
                   className="w-full p-2.5 border border-[#cfd8e3] rounded-[2px]"
                 />
               </div>
@@ -1320,11 +1796,11 @@ export function NewRequestWizardView({
           </div>
         )}
 
-        {step === 2 && (
+        {step === 2 && mode === 'normal' && (
           <div className="space-y-4">
             <div>
               <h2 className="text-sm font-semibold text-[#222222] mb-2">
-                选择变更配置项（点击勾选可编辑配置；「运营对账平台」数据仅限只读核验）
+                选择变更配置项（点击勾选可编辑配置；不接入运营对账平台数据）
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
                 {configItems
@@ -1458,6 +1934,28 @@ export function NewRequestWizardView({
           </div>
         )}
 
+        {step === 2 && mode === 'batch' && (
+          <BatchDetailsSection
+            platforms={platforms}
+            configItems={configItems}
+            selectedConfigId={batchConfigId}
+            onChangeConfigId={setBatchConfigId}
+            selectedPlatformIds={batchPlatformIds}
+            onChangePlatformIds={setBatchPlatformIds}
+            unifiedTargetValue={batchUnifiedValue}
+            onChangeUnifiedTargetValue={setBatchUnifiedValue}
+            perPlatformOverrides={batchOverrides}
+            onChangePerPlatformOverrides={setBatchOverrides}
+          />
+        )}
+
+        {step === 2 && mode === 'launch' && (
+          <PlatformLaunchDetailsSection
+            platformsDraft={launchRows}
+            onChangePlatformsDraft={setLaunchRows}
+          />
+        )}
+
         {step === 3 && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
@@ -1536,11 +2034,28 @@ export function NewRequestWizardView({
 
         {step === 4 && (
           <div className="space-y-4">
+            <div className="p-3 bg-[#f8fafd] border border-[#dce4ec] flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="font-semibold text-[#115599]">
+                  申请汇总：{effectiveRequestType} · {demandSource}
+                  {demandSource === '正式业务需求' && oaRequestNo ? `（${oaRequestNo}）` : '（免OA需求单）'}
+                </div>
+                <div className="text-[11px] text-[#475569]">
+                  {mode === 'batch'
+                    ? `共 ${selectedBatchPlatforms.length} 个平台 · 配置项：${selectedBatchConfig?.name || '-'} · 整单统一审批，逐平台独立发布`
+                    : mode === 'launch'
+                      ? `共 ${launchRows.length} 个首次上线平台 · 项目经理审核 + 商务审核均必经 + BU总固定必经`
+                      : `共 ${selectedItems.length} 个变更配置项 · 涉及项目：${projectName}`}
+                </div>
+              </div>
+              <RiskTag level={highestRisk} />
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#dce4ec]">
               <div>
                 <h2 className="text-sm font-semibold text-[#222222]">佐证材料与最终流转路线确认</h2>
                 <p className="text-[#64748b] mt-0.5">
-                  提交后绝不直接修改生产环境，将按工作流配置依次进入审核/测试/验证/审批与正式发布。
+                  提交后绝不直接修改生产环境，附件仅作人工查看留痕，不自动解析。
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -1615,7 +2130,9 @@ export function NewRequestWizardView({
                       {idx + 1}. {st.stageName}
                     </div>
                     <div className="text-[11px] text-[#475569] mt-0.5">
-                      {st.status === 'skipped' ? `跳过：${st.skipReason}` : `负责：${st.assigneeName}`}
+                      {st.status === 'skipped'
+                        ? `跳过：${st.skipReason}`
+                        : `负责：${st.assigneeName}`}
                     </div>
                   </div>
                 ))}
@@ -1648,7 +2165,7 @@ export function NewRequestWizardView({
             ) : (
               <button type="button" onClick={handleSubmitClick} className="epoint-btn-primary">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>提交配置申请</span>
+                <span>提交{effectiveRequestType}</span>
               </button>
             )}
           </div>
@@ -1831,7 +2348,7 @@ export function RequestDetailView({
                 </div>
               </div>
               <div>
-                <div className="text-[#64748b]">关联合同信息（只读）</div>
+                <div className="text-[#64748b]">运营事项核实（仅OA通知）</div>
                 <div className="text-[#222222] mt-0.5">{request.relatedContractInfo}</div>
               </div>
               <div>

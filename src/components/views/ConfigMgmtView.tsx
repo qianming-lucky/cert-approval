@@ -138,15 +138,14 @@ export function ConfigItemsView({
             </button>
           )}
           <span className="text-[#64748b]">
-            来自「运营对账平台」的合同、分润及收款方数据严格只读展示，禁止编辑或提单修改
+            业务目录与风险分类双维度管控；涉及合同/收款方/分润/结算仅通过OA通知运营中心，不读取或同步运营对账平台数据
           </span>
         </div>
 
         <div className="flex items-center gap-3" role="radiogroup" aria-label="数据来源快速筛选">
           {[
-            { label: '全部来源', value: '' },
+            { label: '全部配置项', value: '' },
             { label: '标证通管理端', value: '标证通管理端' },
-            { label: '运营对账平台（只读）', value: '运营对账平台' },
           ].map((opt) => (
             <label key={opt.label} className="inline-flex items-center gap-1 cursor-pointer">
               <input

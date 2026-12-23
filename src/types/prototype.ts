@@ -21,6 +21,7 @@ export type PageKey =
   | 'dashboard'
   | 'requests'
   | 'new-request'
+  | 'my-todos'
   | 'request-detail'
   | 'dev-config'
   | 'exec-detail'
@@ -37,6 +38,7 @@ export type PageKey =
   | 'approval-levels'
   | 'support-lookup'
   | 'audit-changes'
+  | 'release-records'
   | 'audit-versions'
   | 'audit-logs'
   | 'sys-users'
@@ -51,6 +53,102 @@ export type ConfigCategoryId =
   | 'cat-finance'
   | 'cat-internal'
   | 'cat-system';
+
+export type BusinessCatalogKey =
+  | '平台基础信息'
+  | '平台业务能力'
+  | '产品展示'
+  | '商务展示'
+  | '系统规则';
+
+export type DemandSourceType = '正式业务需求' | '日常信息变更';
+
+export type PlatformReleaseStatus = '待发布' | '发布中' | '发布成功' | '发布失败';
+
+export interface PlatformCatalogItem {
+  id: string;
+  platformName: string;
+  projectName: string;
+  province: string;
+  platformType: string;
+  accessUrl: string;
+  caName: string;
+  supportsBzt: boolean;
+  supportsCert: boolean;
+  supportsCloudCert: boolean;
+  supportsTender: boolean;
+  supportsScanLogin: boolean;
+  onlineStatus: '已上线' | '待上线' | '灰度中';
+  supportPhone: string;
+  caReviewPhone: string;
+  invoicePhone: string;
+  updatedAt: string;
+}
+
+export interface BatchPlatformConfigDetail {
+  id: string;
+  platformId: string;
+  platformName: string;
+  projectName: string;
+  province: string;
+  caName: string;
+  configId: string;
+  configCode: string;
+  configName: string;
+  beforeValue: string;
+  afterValue: string;
+  changeStatus: '待审批' | '审批通过' | '已驳回' | '已生效' | '未生效（发布失败）';
+  releaseStatus: PlatformReleaseStatus;
+  releasedAt?: string;
+  effectiveAt?: string;
+  publisherName?: string;
+  failureReason?: string;
+}
+
+export interface PlatformLaunchDetail {
+  id: string;
+  platformName: string;
+  province: string;
+  platformType: string;
+  accessUrl: string;
+  projectName: string;
+  caName: string;
+  supportsBzt: boolean;
+  supportsCert: boolean;
+  supportsCloudCert: boolean;
+  supportsTender: boolean;
+  capabilityDesc: string;
+  caPublicPrice: string;
+  tenderPackage: string;
+  billingMode: string;
+  commercialNote: string;
+  supportPhone: string;
+  caReviewPhone: string;
+  invoicePhone: string;
+  handlingGuide: string;
+  standardReply: string;
+  releaseStatus: PlatformReleaseStatus;
+  releasedAt?: string;
+  effectiveAt?: string;
+  publisherName?: string;
+  failureReason?: string;
+}
+
+export interface OpsNotificationRecord {
+  id: string;
+  requestId: string;
+  projectName: string;
+  caName: string;
+  matters: string[];
+  verifyContent: string;
+  applicant: string;
+  appliedAt: string;
+  notifiedTarget: string;
+  notifiedAt: string;
+  feedbackStatus: '待反馈' | '已线下反馈';
+  feedbackContent?: string;
+  feedbackAt?: string;
+}
 
 /**
  * V1.1 全流程 9 阶段定义：
@@ -223,6 +321,11 @@ export interface ConfigItem {
   updatedAt: string;
   description: string;
   version: string;
+  businessCatalog?: BusinessCatalogKey;
+  applicablePlatform?: string;
+  required?: boolean;
+  allowBatch?: boolean;
+  reviewRequirement?: string;
 }
 
 export interface RequestConfigChangeItem {
@@ -303,7 +406,18 @@ export interface ApprovalRequest {
   applicant: string;
   applicantAccount: string;
   contact: string;
-  requestType: '普通配置变更' | '新项目接入' | '价格/收费配置变更' | '历史版本恢复';
+  requestType:
+    | '普通配置变更'
+    | '多平台批量配置'
+    | '平台上线申请'
+    | '日常信息变更'
+    | '新项目接入'
+    | '价格/收费配置变更'
+    | '历史版本恢复';
+  demandSource?: DemandSourceType;
+  infoSource?: string;
+  businessOwner?: '项目组' | '商务' | '项目组与商务';
+  ownerConfirmMaterial?: string;
   involvesPricingOrBusiness: boolean;
   involvesContractOrProfitShare: boolean;
   opsMatters?: OpsMattersInfo;
@@ -317,9 +431,11 @@ export interface ApprovalRequest {
   background: string;
   reason: string;
   impactScope: string;
-  source: '手动新建' | '版本恢复';
+  source: '手动新建' | '版本恢复' | '多平台批量' | '平台上线';
   sourceVersionId?: string;
   items: RequestConfigChangeItem[];
+  batchDetails?: BatchPlatformConfigDetail[];
+  platformLaunchDetails?: PlatformLaunchDetail[];
   highestRiskLevel: RiskLevel;
   categorySummary: string;
   status: RequestStatus;
@@ -451,6 +567,9 @@ export interface ReleaseRecord {
   retryCount?: number;
   releasedAt?: string;
   verifySummary: string;
+  requestType?: ApprovalRequest['requestType'];
+  platformReleaseResults?: BatchPlatformConfigDetail[];
+  platformLaunchResults?: PlatformLaunchDetail[];
 }
 
 export interface WorkflowTemplate {
@@ -580,10 +699,15 @@ export interface EmergencyChangeRecord {
 export interface SupportQuickLookupItem {
   id: string;
   province: string;
+  platformType?: string;
+  accessUrl?: string;
   platformName: string;
   projectName: string;
   caName: string;
   supportsBzt: boolean;
+  supportsCert?: boolean;
+  supportsCloudCert?: boolean;
+  supportsTender?: boolean;
   supportedCertTypes: string[];
   sellingPrices: Array<{
     certType: string;
@@ -591,6 +715,8 @@ export interface SupportQuickLookupItem {
     priceText: string;
   }>;
   tenderPackageInfo: string;
+  billingMode?: string;
+  commercialNote?: string;
   caReviewPhone: string;
   invoicePhone: string;
   supportPhone: string;
@@ -612,5 +738,10 @@ export interface SystemNotification {
   createdAt: string;
   read: boolean;
   priority?: '普通' | '高优';
-  channel?: '站内通知' | 'OA待办通知' | '发布结果通知';
+  channel?:
+    | '站内通知'
+    | 'OA待办通知'
+    | '审批结果通知'
+    | '发布结果通知'
+    | '运营事项通知';
 }

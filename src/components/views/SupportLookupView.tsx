@@ -28,12 +28,16 @@ export function SupportLookupView({
   const [keywordInput, setKeywordInput] = useState('');
   const [provinceInput, setProvinceInput] = useState('');
   const [caInput, setCaInput] = useState('');
+  const [platformTypeInput, setPlatformTypeInput] = useState('');
+  const [businessTypeInput, setBusinessTypeInput] = useState<'' | 'bzt' | 'cert' | 'cloud' | 'tender'>('');
   const [onlyBztInput, setOnlyBztInput] = useState(false);
 
   const [appliedFilter, setAppliedFilter] = useState({
     keyword: '',
     province: '',
     caName: '',
+    platformType: '',
+    businessType: '' as '' | 'bzt' | 'cert' | 'cloud' | 'tender',
     onlySupportsBzt: false,
   });
 
@@ -63,6 +67,8 @@ export function SupportLookupView({
       keyword: appliedFilter.keyword,
       province: appliedFilter.province,
       caName: appliedFilter.caName,
+      platformType: appliedFilter.platformType,
+      businessType: appliedFilter.businessType,
     });
     return appliedFilter.onlySupportsBzt ? base.filter((i) => i.supportsBzt) : base;
   }, [lookups, appliedFilter]);
@@ -103,6 +109,8 @@ export function SupportLookupView({
             keyword: keywordInput,
             province: provinceInput,
             caName: caInput,
+            platformType: platformTypeInput,
+            businessType: businessTypeInput,
             onlySupportsBzt: onlyBztInput,
           });
           setPage(1);
@@ -111,11 +119,15 @@ export function SupportLookupView({
           setKeywordInput('');
           setProvinceInput('');
           setCaInput('');
+          setPlatformTypeInput('');
+          setBusinessTypeInput('');
           setOnlyBztInput(false);
           setAppliedFilter({
             keyword: '',
             province: '',
             caName: '',
+            platformType: '',
+            businessType: '',
             onlySupportsBzt: false,
           });
           setPage(1);
@@ -134,32 +146,45 @@ export function SupportLookupView({
                       keyword: keywordInput,
                       province: provinceInput,
                       caName: caInput,
+                      platformType: platformTypeInput,
+                      businessType: businessTypeInput,
                       onlySupportsBzt: onlyBztInput,
                     });
                     setPage(1);
                   }
                 }}
-                placeholder="项目名称 / 平台 / 证书价格 / 问答关键字"
-                className="w-60 h-7 px-2 border border-[#cbd5e1] rounded-[2px] text-xs focus:outline-none focus:border-[#2d8cf0]"
+                placeholder="平台名称 / 电话 / 价格 / 问答关键字"
+                className="w-52 h-7 px-2 border border-[#cbd5e1] rounded-[2px] text-xs focus:outline-none focus:border-[#2d8cf0]"
               />
             </label>
-            <label className="flex items-center gap-2">
-              <span className="text-[#475569] shrink-0">省份：</span>
+            <label className="flex items-center gap-1.5">
+              <span className="text-[#475569] shrink-0">地区：</span>
               <select
                 value={provinceInput}
                 onChange={(e) => setProvinceInput(e.target.value)}
                 className="h-7 px-2 border border-[#cbd5e1] rounded-[2px] text-xs bg-white"
               >
-                <option value="">全部省份</option>
+                <option value="">全部地区</option>
                 {provinces.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
+                  <option key={p} value={p}>{p}</option>
                 ))}
               </select>
             </label>
-            <label className="flex items-center gap-2">
-              <span className="text-[#475569] shrink-0">CA机构：</span>
+            <label className="flex items-center gap-1.5">
+              <span className="text-[#475569] shrink-0">平台类型：</span>
+              <select
+                value={platformTypeInput}
+                onChange={(e) => setPlatformTypeInput(e.target.value)}
+                className="h-7 px-2 border border-[#cbd5e1] rounded-[2px] text-xs bg-white"
+              >
+                <option value="">全部类型</option>
+                <option value="公共资源交易平台">公共资源交易平台</option>
+                <option value="政府采购平台">政府采购平台</option>
+                <option value="建设工程平台">建设工程平台</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-1.5">
+              <span className="text-[#475569] shrink-0">CA：</span>
               <select
                 value={caInput}
                 onChange={(e) => setCaInput(e.target.value)}
@@ -167,20 +192,25 @@ export function SupportLookupView({
               >
                 <option value="">全部CA</option>
                 {caOptions.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
+                  <option key={c} value={c}>{c}</option>
                 ))}
               </select>
             </label>
-            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={onlyBztInput}
-                onChange={(e) => setOnlyBztInput(e.target.checked)}
-                className="accent-[#2d8cf0]"
-              />
-              <span className="text-[#333333]">仅看支持标证通</span>
+            <label className="flex items-center gap-1.5">
+              <span className="text-[#475569] shrink-0">业务：</span>
+              <select
+                value={businessTypeInput}
+                onChange={(e) =>
+                  setBusinessTypeInput(e.target.value as '' | 'bzt' | 'cert' | 'cloud' | 'tender')
+                }
+                className="h-7 px-2 border border-[#cbd5e1] rounded-[2px] text-xs bg-white"
+              >
+                <option value="">全部业务</option>
+                <option value="bzt">支持标证通</option>
+                <option value="cert">支持证书业务</option>
+                <option value="cloud">支持云证书</option>
+                <option value="tender">支持标讯业务</option>
+              </select>
             </label>
           </>
         }
@@ -200,19 +230,17 @@ export function SupportLookupView({
             <table className="epoint-table">
               <thead>
                 <tr>
-                  <th className="w-16">省份</th>
-                  <th>项目 / 平台名称</th>
-                  <th>支持标证通</th>
-                  <th>支持证书类型</th>
+                  <th>平台名称 / 地区</th>
                   <th>CA机构</th>
-                  <th>生效版本</th>
-                  <th className="w-24 text-center">操作</th>
+                  <th>标证通 / 云证 / 标讯</th>
+                  <th>对外咨询电话</th>
+                  <th className="w-20 text-center">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {paged.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-[#64748b]">
+                    <td colSpan={5} className="py-10 text-center text-[#64748b]">
                       暂无匹配的已发布公开配置记录
                     </td>
                   </tr>
@@ -227,20 +255,28 @@ export function SupportLookupView({
                           isSelected ? 'epoint-row-highlight' : ''
                         }`}
                       >
-                        <td>{item.province}</td>
                         <td>
-                          <div className="font-medium text-[#222222]">{item.projectName}</div>
-                          <div className="text-[11px] text-[#64748b] truncate max-w-[210px]">
-                            {item.platformName}
+                          <div className="font-medium text-[#222222]">{item.platformName}</div>
+                          <div className="text-[11px] text-[#64748b]">
+                            {item.province} · {item.platformType || '公共资源交易平台'} · {item.publishedVersion}
                           </div>
                         </td>
-                        <td>
-                          <StatusTag status={item.supportsBzt ? '已上线' : '未上线'} />
-                        </td>
-                        <td>{item.supportedCertTypes.join('、')}</td>
                         <td>{item.caName}</td>
-                        <td className="font-mono-tabular text-[#115599]">
-                          {item.publishedVersion}
+                        <td>
+                          <div className="flex flex-wrap gap-1 text-[10.5px]">
+                            <StatusTag status={item.supportsBzt ? '标证通:支持' : '标证通:未开'} />
+                            <span className={`px-1.5 py-0.5 rounded-[2px] border ${item.supportsCloudCert ? 'bg-[#ecfdf5] text-[#15803d] border-[#a7f3d0]' : 'bg-[#f8fafc] text-[#64748b] border-[#cbd5e1]'}`}>
+                              云证:{item.supportsCloudCert ? '支持' : '否'}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded-[2px] border ${item.supportsTender ? 'bg-[#ecfdf5] text-[#15803d] border-[#a7f3d0]' : 'bg-[#f8fafc] text-[#64748b] border-[#cbd5e1]'}`}>
+                              标讯:{item.supportsTender ? '支持' : '否'}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="font-mono-tabular text-[11px] text-[#334155]">
+                          <div>客服：{item.supportPhone}</div>
+                          <div>CA：{item.caReviewPhone}</div>
+                          <div>开票：{item.invoicePhone}</div>
                         </td>
                         <td className="text-center">
                           <button
@@ -252,7 +288,7 @@ export function SupportLookupView({
                             className="inline-flex items-center gap-1 text-[#2d8cf0] hover:underline"
                           >
                             <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>查看详情</span>
+                            <span>详情</span>
                           </button>
                         </td>
                       </tr>
@@ -296,7 +332,7 @@ export function SupportLookupView({
               </div>
 
               <div>
-                <EpointSectionHeader index="01" title="公开售价标准" />
+                <EpointSectionHeader index="01" title="公开售价与商务信息（责任方：商务审核维护）" />
                 <div className="border border-[#dce4ec]">
                   <table className="epoint-table">
                     <thead>
@@ -320,7 +356,7 @@ export function SupportLookupView({
               </div>
 
               <div>
-                <EpointSectionHeader index="02" title="标讯套餐信息与对外联系电话" />
+                <EpointSectionHeader index="02" title="业务能力与对外联系电话（责任方：项目组审核维护）" />
                 <div className="bg-[#f8fafd] border border-[#e2e8f0] p-3 space-y-2">
                   <div>
                     <span className="text-[#64748b]">标讯套餐信息：</span>

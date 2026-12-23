@@ -215,7 +215,7 @@ export function CommercialReviewView({
                     <Lock className="w-3.5 h-3.5 text-[#15803d] shrink-0 mt-0.5" />
                     <div>
                       <div className="font-medium text-[#222222]">
-                        运营核实事项留痕（通过 OA 通知运营，不直连运营对账平台）
+                        运营核实事项（已随 OA 通知运营，自行前往营收对账平台操作，无需在管理端反馈）
                       </div>
                       <div className="text-[#475569] mt-0.5">
                         {activeReq.opsMatters?.verifyContent || activeReq.relatedContractInfo || '未勾选特殊运营事项'}

@@ -389,7 +389,7 @@ export function SysPermissionsView({
     { key: 'config-categories', label: '配置分类管理', group: '应用管理' },
     { key: 'workflow-config', label: '工作流配置', group: '应用管理' },
     { key: 'approval-levels', label: '审批等级管理', group: '应用管理' },
-    { key: 'support-lookup', label: '客服速查表（仅客服可见）', group: '客服速查' },
+    { key: 'support-lookup', label: '客服速查表（全角色只读可查）', group: '客服速查' },
     { key: 'audit-changes', label: '配置变更记录', group: '综合管理' },
     { key: 'audit-versions', label: '配置版本管理', group: '综合管理' },
     { key: 'audit-logs', label: '操作日志', group: '综合管理' },
@@ -418,7 +418,7 @@ export function SysPermissionsView({
         <UserCog className="w-4 h-4 text-[#2d8cf0]" />
         <span className="font-semibold text-[#222222]">RBAC 角色菜单与动作权限矩阵配置（V1.1）</span>
         <span className="text-[#64748b]">
-          严格遵循职责分离：开发配置自测 ≠ PM验证 ≠ 商务 ≠ GM ≠ <strong>BU总（权限不可关闭）</strong>；运营仅收OA提醒；客服仅可见只读速查表
+          严格遵循职责分离：开发配置自测 ≠ PM验证 ≠ 商务 ≠ GM ≠ <strong>BU总（权限不可关闭）</strong>；运营仅收OA提醒；客服速查表全角色只读可查（客服人员仅限速查表）
         </span>
       </div>
 
@@ -471,7 +471,7 @@ export function SysPermissionsView({
             )}
             {activeRole.key === 'ops' && (
               <div className="p-2.5 bg-[#eff6ff] border border-[#bfdbfe] text-[#1e3a8a]">
-                <strong>系统边界说明：</strong>运营中心仅接收涉及合同、分润、收款方、结算事项的 OA 核实提醒，本系统不建设运营对账平台页面或直连同步功能。
+                <strong>系统边界说明：</strong>运营中心与其他通知对象一起接收涉及合同、分润、收款方、结算事项的 OA 通知，自行前往营收对账平台操作，无需在标证通管理端做反馈，本系统不建设运营对账平台页面或直连同步功能。
               </div>
             )}
 

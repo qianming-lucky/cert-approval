@@ -14,6 +14,7 @@ import type {
   ExecutionTask,
   OaDemandRecord,
   PageKey,
+  PlatformCatalogItem,
   ReleaseRecord,
   RequestStatus,
   RoleDefinition,
@@ -43,6 +44,12 @@ import {
   INITIAL_WORKFLOW_TEMPLATES,
 } from './data/prototypeSeed';
 import {
+  CHARTER_EXTRA_RELEASES,
+  CHARTER_EXTRA_REQUESTS,
+  CHARTER_EXTRA_TASKS,
+  INITIAL_PLATFORMS,
+} from './data/charterSeed';
+import {
   applyBuApprovalDecision,
   applyCommercialReviewDecision,
   applyEmergencyAction,
@@ -53,6 +60,7 @@ import {
   createRollbackApprovalDraft,
   DEFAULT_ROLE_ASSIGNEE,
   executeFormalRelease,
+  executePerPlatformRelease,
   matchWorkflowTemplate,
   nowTimestamp,
   resolveWorkflowPlan,
@@ -113,8 +121,12 @@ import {
   SysPermissionsView,
   SysUsersView,
 } from './components/views/SystemMgmtView';
+import {
+  MyTodosView,
+  ReleaseRecordsView,
+} from './components/views/CharterExtraViews';
 
-const STORAGE_KEY = 'bzt_workflow_v4_1';
+const STORAGE_KEY = 'bzt_workflow_v9_support_lookup_all';
 
 interface PrototypeState {
   roleDefs: RoleDefinition[];
@@ -134,12 +146,14 @@ interface PrototypeState {
   emergencyChanges: EmergencyChangeRecord[];
   supportLookups: SupportQuickLookupItem[];
   notifications: SystemNotification[];
+  platforms: PlatformCatalogItem[];
 }
 
 const PAGE_TITLES: Record<PageKey, string> = {
   dashboard: '工作台总览',
-  requests: '配置申请',
+  requests: '我的申请',
   'new-request': '新建配置申请',
+  'my-todos': '待我审批',
   'request-detail': '配置申请详情',
   'approval-records': '审批记录',
   'dev-config': '开发配置自测',
@@ -149,10 +163,11 @@ const PAGE_TITLES: Record<PageKey, string> = {
   'gm-approval': 'GM审核',
   'bu-approval': 'BU总审核',
   'formal-release': '正式发布',
+  'release-records': '发布记录',
   'emergency-changes': '紧急变更',
-  'config-items': '配置项清单',
+  'config-items': '配置项管理',
   'config-categories': '配置分类管理',
-  'workflow-config': '工作流配置',
+  'workflow-config': '审批流程配置',
   'approval-levels': '审批等级管理',
   'support-lookup': '客服速查表',
   'audit-changes': '配置变更记录',
@@ -171,16 +186,17 @@ function createInitialState(): PrototypeState {
     levelRules: INITIAL_LEVEL_RULES,
     workflowTemplates: INITIAL_WORKFLOW_TEMPLATES,
     configItems: INITIAL_CONFIG_ITEMS,
-    requests: INITIAL_REQUESTS,
+    requests: [...CHARTER_EXTRA_REQUESTS, ...INITIAL_REQUESTS],
     approvalRecords: INITIAL_APPROVAL_RECORDS,
-    execTasks: INITIAL_EXECUTION_TASKS,
-    releaseRecords: INITIAL_RELEASE_RECORDS,
+    execTasks: [...CHARTER_EXTRA_TASKS, ...INITIAL_EXECUTION_TASKS],
+    releaseRecords: [...CHARTER_EXTRA_RELEASES, ...INITIAL_RELEASE_RECORDS],
     changeRecords: INITIAL_CHANGE_RECORDS,
     versionRecords: INITIAL_VERSION_RECORDS,
     auditLogs: INITIAL_AUDIT_LOGS,
     emergencyChanges: INITIAL_EMERGENCY_CHANGES,
     supportLookups: INITIAL_SUPPORT_LOOKUPS,
     notifications: INITIAL_NOTIFICATIONS,
+    platforms: INITIAL_PLATFORMS,
   };
 }
 
@@ -189,7 +205,7 @@ export default function App() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as PrototypeState;
+        const parsed = JSON.parse(raw) as Partial<PrototypeState>;
         if (
           parsed.requests &&
           parsed.configItems &&
@@ -197,7 +213,11 @@ export default function App() {
           parsed.supportLookups &&
           parsed.oaDemands
         ) {
-          return parsed;
+          return {
+            ...(createInitialState()),
+            ...parsed,
+            platforms: parsed.platforms || INITIAL_PLATFORMS,
+          } as PrototypeState;
         }
       }
     } catch {
@@ -576,7 +596,7 @@ export default function App() {
     setSelectedRequestId(req.id);
     navigateTo('request-detail');
     showToast(
-      `申请单 ${req.id}（关联 ${req.oaRequestNo}）已提交，进入【开发配置自测】`
+      `申请单 ${req.id}${req.oaRequestNo ? `（关联 ${req.oaRequestNo}）` : '（免OA需求单）'}已提交，进入【开发配置自测】`
     );
   };
 
@@ -904,6 +924,80 @@ export default function App() {
     } else {
       showToast(`正式发布成功！${params.releaseId} 已生效并发送OA「发布结果通知」`);
     }
+  };
+
+  const handleExecutePerPlatformRelease = (params: {
+    releaseId: string;
+    detailId: string;
+    outcome: 'success' | 'failure';
+    failureReason?: string;
+  }) => {
+    const res = executePerPlatformRelease({
+      requests: state.requests,
+      tasks: state.execTasks,
+      releases: state.releaseRecords,
+      supportLookups: state.supportLookups,
+      notifications: state.notifications,
+      auditLogs: state.auditLogs,
+      releaseId: params.releaseId,
+      detailId: params.detailId,
+      outcome: params.outcome,
+      failureReason: params.failureReason,
+      operator: currentUser.name,
+      operatorRole: currentRoleDef.name,
+      roleDef: currentRoleDef,
+    });
+    if (res.error) {
+      showToast(res.error);
+      return;
+    }
+    const targetRel = res.releases.find((r) => r.id === params.releaseId);
+    const launchHit = targetRel?.platformLaunchResults?.find((p) => p.id === params.detailId);
+    const ts = nowTimestamp();
+    setState((prev) => ({
+      ...prev,
+      requests: res.requests,
+      releaseRecords: res.releases,
+      supportLookups: res.supportLookups,
+      notifications: res.notifications,
+      auditLogs: res.auditLogs,
+      platforms:
+        params.outcome === 'success' && launchHit
+          ? prev.platforms.some((p) => p.platformName === launchHit.platformName)
+            ? prev.platforms.map((p) =>
+                p.platformName === launchHit.platformName
+                  ? { ...p, onlineStatus: '已上线', updatedAt: ts }
+                  : p
+              )
+            : [
+                {
+                  id: `PLAT-${Date.now().toString().slice(-4)}`,
+                  platformName: launchHit.platformName,
+                  projectName: launchHit.projectName,
+                  province: launchHit.province,
+                  platformType: launchHit.platformType,
+                  accessUrl: launchHit.accessUrl,
+                  caName: launchHit.caName,
+                  supportsBzt: launchHit.supportsBzt,
+                  supportsCert: launchHit.supportsCert,
+                  supportsCloudCert: launchHit.supportsCloudCert,
+                  supportsTender: launchHit.supportsTender,
+                  supportsScanLogin: true,
+                  onlineStatus: '已上线',
+                  supportPhone: launchHit.supportPhone,
+                  caReviewPhone: launchHit.caReviewPhone,
+                  invoicePhone: launchHit.invoicePhone,
+                  updatedAt: ts,
+                },
+                ...prev.platforms,
+              ]
+          : prev.platforms,
+    }));
+    showToast(
+      params.outcome === 'success'
+        ? `分平台发布成功！已独立记录生效时间${launchHit ? '并同步上线及客服速查表' : ''}`
+        : '已记录该平台发布失败：未生效、未同步客服速查表，不影响其他已成功平台'
+    );
   };
 
   // Config & Workflow Template Handlers
@@ -1342,6 +1436,7 @@ export default function App() {
               <NewRequestWizardView
                 key={`${editingRequest?.id || 'blank-wizard'}-${preselectedOaDemandNo}`}
                 editingRequest={editingRequest}
+                platforms={state.platforms}
                 configItems={state.configItems}
                 workflowTemplates={state.workflowTemplates}
                 levelRules={state.levelRules}
@@ -1355,6 +1450,16 @@ export default function App() {
                   setPreselectedOaDemandNo('');
                   navigateTo('requests');
                 }}
+              />
+            )}
+
+            {activePage === 'my-todos' && (
+              <MyTodosView
+                requests={state.requests}
+                releases={state.releaseRecords}
+                roleDef={currentRoleDef}
+                onNavigate={(pg) => navigateTo(pg)}
+                onOpenRequest={(reqId) => setModalRequestId(reqId)}
               />
             )}
 
@@ -1480,10 +1585,18 @@ export default function App() {
                 tasks={state.execTasks}
                 roleDef={currentRoleDef}
                 onExecuteRelease={handleExecuteFormalRelease}
+                onExecutePerPlatformRelease={handleExecutePerPlatformRelease}
                 onOpenRequestDetail={(reqId) => {
                   setSelectedRequestId(reqId);
                   navigateTo('request-detail');
                 }}
+              />
+            )}
+
+            {activePage === 'release-records' && (
+              <ReleaseRecordsView
+                releases={state.releaseRecords}
+                onOpenRequest={(reqId) => setModalRequestId(reqId)}
               />
             )}
 
@@ -1550,7 +1663,7 @@ export default function App() {
               />
             )}
 
-            {activePage === 'support-lookup' && currentRole === 'support' && (
+            {activePage === 'support-lookup' && (
               <SupportLookupView lookups={state.supportLookups} />
             )}
 

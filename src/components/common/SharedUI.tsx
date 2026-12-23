@@ -69,6 +69,8 @@ export function StatusTag({ status }: { status: string }) {
     s === '已执行' ||
     s === '有效（已核验）' ||
     s === '已通过OA通知运营核实' ||
+    s === '发布成功' ||
+    s === '已生效' ||
     s === '成功'
   ) {
     return (
@@ -95,6 +97,7 @@ export function StatusTag({ status }: { status: string }) {
     s === '已停用' ||
     s === '失败' ||
     s === '拦截' ||
+    s === '未生效（发布失败）' ||
     s === '紧急变更处理中'
   ) {
     return (
@@ -124,6 +127,8 @@ export function StatusTag({ status }: { status: string }) {
     s === '待GM审批' ||
     s === '待补齐' ||
     s === '待运营核实' ||
+    s === '待发布' ||
+    s === '待上线' ||
     s === '待人工核查'
   ) {
     return (
@@ -139,6 +144,7 @@ export function StatusTag({ status }: { status: string }) {
     s === '已关联配置申请' ||
     s === '审批中' ||
     s === '验证中' ||
+    s === '灰度中' ||
     s === '发布中'
   ) {
     return (
@@ -645,10 +651,16 @@ export function NotificationDrawer({
     return () => window.removeEventListener('keydown', handleKey);
   }, [open, onClose]);
 
+  const [channelTab, setChannelTab] = useState<string>('全部');
+
   if (!open) return null;
   const visible = notifications.filter(
     (n) => currentRole === 'admin' || n.targetRoles.includes(currentRole)
   );
+  const filteredVisible =
+    channelTab === '全部'
+      ? visible
+      : visible.filter((n) => (n.channel || '站内通知') === channelTab);
 
   return (
     <div className="fixed inset-0 z-[70] bg-black/35 flex justify-end" role="dialog" aria-modal="true" aria-label="消息通知中心">
@@ -676,11 +688,33 @@ export function NotificationDrawer({
             </button>
           </div>
         </div>
+        <div className="px-3 py-2 bg-white border-b border-[#e2e8f0] flex flex-wrap gap-1.5 text-[11px]">
+          {[
+            { label: '全部', value: '全部' },
+            { label: 'OA待办', value: 'OA待办通知' },
+            { label: '审批结果', value: '审批结果通知' },
+            { label: '发布结果', value: '发布结果通知' },
+            { label: '运营事项', value: '运营事项通知' },
+          ].map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              onClick={() => setChannelTab(tab.value)}
+              className={`px-2 py-0.5 rounded-[2px] border ${
+                channelTab === tab.value
+                  ? 'bg-[#2d8cf0] text-white border-[#2d8cf0]'
+                  : 'bg-[#f8fafc] text-[#475569] border-[#cbd5e1] hover:border-[#2d8cf0]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
         <div className="flex-1 overflow-y-auto p-3 space-y-2.5 bg-[#f3f6fa]">
-          {visible.length === 0 ? (
-            <div className="py-12 text-center text-xs text-[#64748b]">暂无面向当前角色的待办消息</div>
+          {filteredVisible.length === 0 ? (
+            <div className="py-12 text-center text-xs text-[#64748b]">当前分类暂无通知记录</div>
           ) : (
-            visible.map((n) => (
+            filteredVisible.map((n) => (
               <button
                 key={n.id}
                 type="button"
@@ -698,8 +732,13 @@ export function NotificationDrawer({
                   </span>
                 </div>
                 <p className="text-xs text-[#475569] mt-1 leading-relaxed">{n.content}</p>
-                <div className="mt-2 text-[11px] text-[#2d8cf0] font-medium">
-                  点击前往处理 →
+                <div className="mt-2 flex items-center justify-between text-[11px]">
+                  <span className="px-1.5 py-0.5 bg-[#f1f5f9] border border-[#cbd5e1] text-[#475569] rounded-[2px]">
+                    {n.channel || '站内通知'}
+                  </span>
+                  <span className="text-[#2d8cf0] font-medium">
+                    {n.channel === '运营事项通知' ? '查看关联申请单 →' : '点击前往处理 →'}
+                  </span>
                 </div>
               </button>
             ))

@@ -79,18 +79,27 @@ export function matchWorkflowTemplate(params: {
     if (exact) return exact;
   }
 
-  if (params.involvesPricingOrBusiness || params.requestType === '价格/收费配置变更') {
-    const pricingTpl = pool.find(
-      (t) => t.commercialReview.enabled || t.commercialReview.mandatoryForPricing
+  if (
+    params.requestType === '平台上线申请' ||
+    params.requestType === '新项目接入'
+  ) {
+    const launchTpl = pool.find(
+      (t) =>
+        t.commercialReview.enabled &&
+        t.applicableScenarios.some((s) => s.includes('新项目') || s.includes('上线'))
     );
-    if (pricingTpl) return pricingTpl;
+    if (launchTpl) return launchTpl;
+    const anyNewProjTpl = pool.find((t) =>
+      t.applicableScenarios.some((s) => s.includes('新项目') || s.includes('上线'))
+    );
+    if (anyNewProjTpl) return anyNewProjTpl;
   }
 
-  if (params.requestType === '新项目接入') {
-    const newProjTpl = pool.find((t) =>
-      t.applicableScenarios.some((s) => s.includes('新项目'))
-    );
-    if (newProjTpl) return newProjTpl;
+  if (params.involvesPricingOrBusiness || params.requestType === '价格/收费配置变更') {
+    const enabledCommercialTpl = pool.find((t) => t.commercialReview.enabled);
+    if (enabledCommercialTpl) return enabledCommercialTpl;
+    const pricingTpl = pool.find((t) => t.commercialReview.mandatoryForPricing);
+    if (pricingTpl) return pricingTpl;
   }
 
   return pool[0];
@@ -101,11 +110,20 @@ export function resolveWorkflowPlan(params: {
   involvesPricingOrBusiness: boolean;
   involvesContractOrProfitShare: boolean;
   highestRiskLevel: RiskLevel;
+  requestType?: ApprovalRequest['requestType'];
 }): ResolvedWorkflowPlan {
-  const { template, involvesPricingOrBusiness, involvesContractOrProfitShare, highestRiskLevel } =
-    params;
+  const {
+    template,
+    involvesPricingOrBusiness,
+    involvesContractOrProfitShare,
+    highestRiskLevel,
+    requestType,
+  } = params;
 
+  // Charter 定稿：平台上线申请中项目经理与商务审核均为必经节点
+  const isPlatformLaunch = requestType === '平台上线申请';
   const needCommercialReview =
+    isPlatformLaunch ||
     Boolean(template.commercialReview.enabled) ||
     (Boolean(template.commercialReview.mandatoryForPricing) &&
       (involvesPricingOrBusiness || involvesContractOrProfitShare)) ||
@@ -218,6 +236,8 @@ export function buildInitialStageTimeline(params: {
   plan: ResolvedWorkflowPlan;
   pmName: string;
   oaRequestNo?: string;
+  demandSource?: ApprovalRequest['demandSource'];
+  infoSource?: string;
   applicant: string;
   developerName: string;
   designatedVerifierName: string;
@@ -225,6 +245,7 @@ export function buildInitialStageTimeline(params: {
   submitted: boolean;
 }): WorkflowStageEvent[] {
   const { plan } = params;
+  const isDailyInfo = params.demandSource === '日常信息变更';
   const commAssignee =
     plan.template.commercialReview.assignees.join('、') ||
     DEFAULT_ROLE_ASSIGNEE.business_reviewer;
@@ -238,12 +259,17 @@ export function buildInitialStageTimeline(params: {
       stageKey: 'oa_register',
       stageName: 'OA需求登记',
       roleLabel: '项目经理/交付人员',
-      assigneeName: params.pmName,
-      status: 'completed',
-      handledAt: params.submittedAt,
-      comment: params.oaRequestNo
-        ? `已关联 OA需求单号 ${params.oaRequestNo}`
-        : 'OA系统需求已登记建档',
+      assigneeName: isDailyInfo ? '免OA需求单' : params.pmName,
+      status: isDailyInfo ? 'skipped' : 'completed',
+      handledAt: isDailyInfo ? undefined : params.submittedAt,
+      skipReason: isDailyInfo
+        ? `日常信息变更免登记OA需求单（来源：${params.infoSource || '客服/交付反馈'}），由产品经理核实责任方确认材料后直接发起`
+        : undefined,
+      comment: isDailyInfo
+        ? undefined
+        : params.oaRequestNo
+          ? `已关联 OA需求单号 ${params.oaRequestNo}`
+          : 'OA系统需求已登记建档',
     },
     {
       stageKey: 'request_submit',
@@ -503,7 +529,7 @@ export function submitConfigRequest(params: {
           '请运营中心核实本单关联的合同/分润/收款方/结算约定',
         notifiedTarget: '运营中心对账专员（林海燕）',
         notifiedAt: ts,
-        feedback: params.request.opsMatters?.feedback || '已发送OA核实提醒，待运营反馈留痕',
+        feedback: params.request.opsMatters?.feedback || '已随OA通知发送，运营自行前往营收对账平台处理（无需在管理端反馈）',
       }
     : params.request.opsMatters;
 
@@ -516,7 +542,7 @@ export function submitConfigRequest(params: {
       ? '已通过OA通知运营核实'
       : '不涉及运营核实事项',
     opsSyncStatus: involvesOps
-      ? `已于 ${ts} 通过OA通知运营中心对账专员（不涉及运营对账平台直连）`
+      ? `已于 ${ts} 随OA通知运营中心对账专员，请自行前往营收对账平台操作（无需在管理端反馈）`
       : '不涉及运营核实事项',
     stageTimeline: updateTimelineStage(
       updateTimelineStage(params.request.stageTimeline, 'request_submit', {
@@ -597,14 +623,14 @@ export function submitConfigRequest(params: {
   if (involvesOps) {
     newNotifs.push({
       id: `NTF-${Date.now()}-OPS`,
-      title: `运营事项核实提醒：${submittedReq.projectName}（${submittedReq.id}）`,
-      content: `申请单涉及合同/分润/收款方/结算核实事项：「${notifiedOpsMatters?.verifyContent}」。本系统仅做OA提醒留痕，请在业务流程内线下核实。`,
-      targetRoles: ['ops'],
+      title: `运营事项OA通知：${submittedReq.projectName}（${submittedReq.id}）`,
+      content: `申请单涉及合同/分润/收款方/结算事项：「${notifiedOpsMatters?.verifyContent}」。请运营中心对账专员自行前往营收对账平台按既有流程操作，无需在标证通管理端做反馈。`,
+      targetRoles: ['ops', 'admin'],
       targetPage: 'requests',
       relatedId: submittedReq.id,
       createdAt: ts,
       read: false,
-      channel: 'OA待办通知',
+      channel: '运营事项通知',
     });
   }
 
@@ -1216,6 +1242,9 @@ export function submitPmVerificationResult(params: {
         configNameSummary: targetReq.items.map((i) => i.configName).join('、'),
         projectName: targetReq.projectName,
         platformName: targetReq.platformName,
+        requestType: targetReq.requestType,
+        platformReleaseResults: targetReq.batchDetails,
+        platformLaunchResults: targetReq.platformLaunchDetails,
         releaseVersion: `v${(1 + Math.floor(Math.random() * 2)).toString()}.${Math.floor(Math.random() * 8 + 1)}`,
         status: nextReleaseStatus,
         commercialReview: {
@@ -2418,19 +2447,32 @@ export function filterSupportQuickLookups(params: {
   keyword?: string;
   province?: string;
   caName?: string;
+  platformType?: string;
+  businessType?: '' | 'bzt' | 'cert' | 'cloud' | 'tender';
 }): SupportQuickLookupItem[] {
   const q = (params.keyword || '').trim().toLowerCase();
   return params.items.filter((item) => {
     if (!item.isPubliclyPublished) return false;
     if (params.province && item.province !== params.province) return false;
     if (params.caName && !item.caName.includes(params.caName)) return false;
+    if (params.platformType && (item.platformType || '公共资源交易平台') !== params.platformType) {
+      return false;
+    }
+    if (params.businessType === 'bzt' && !item.supportsBzt) return false;
+    if (params.businessType === 'cert' && item.supportsCert === false) return false;
+    if (params.businessType === 'cloud' && !item.supportsCloudCert) return false;
+    if (params.businessType === 'tender' && !item.supportsTender) return false;
     if (q) {
       const hay = [
         item.platformName,
         item.projectName,
         item.caName,
         item.province,
+        item.platformType || '',
         item.tenderPackageInfo,
+        item.supportPhone,
+        item.caReviewPhone,
+        item.invoicePhone,
         item.handlingGuide,
         item.standardReply,
       ]
@@ -2570,3 +2612,289 @@ export function applyEmergencyAction(params: {
     auditLogs: [log, ...params.auditLogs],
   };
 }
+
+/**
+ * 多平台批量配置 & 平台上线申请：整单通过 BU总审核 后，按平台独立执行正式发布与记录结果。
+ * 硬约束：
+ * 1. 若主申请单 BU总审核未通过，严禁任何单个平台单独发布！
+ * 2. 发布失败的平台不得标记为已生效或上线，不得同步客服速查表。
+ * 3. 发布成功的平台独立记录生效时间、更新客服速查表与平台目录。
+ */
+export function executePerPlatformRelease(params: {
+  requests: ApprovalRequest[];
+  tasks: ExecutionTask[];
+  releases: ReleaseRecord[];
+  supportLookups: SupportQuickLookupItem[];
+  notifications: SystemNotification[];
+  auditLogs: AuditLogEntry[];
+  releaseId: string;
+  detailId: string;
+  outcome: 'success' | 'failure';
+  failureReason?: string;
+  operator: string;
+  operatorRole: string;
+  roleDef: RoleDefinition;
+}): {
+  requests: ApprovalRequest[];
+  releases: ReleaseRecord[];
+  supportLookups: SupportQuickLookupItem[];
+  notifications: SystemNotification[];
+  auditLogs: AuditLogEntry[];
+  error?: string;
+} {
+  const release = params.releases.find((r) => r.id === params.releaseId);
+  if (!release) {
+    return { ...params, error: '未找到对应发布单' };
+  }
+  const request = params.requests.find((r) => r.id === release.requestId);
+  if (!request) {
+    return { ...params, error: '未找到关联主申请单' };
+  }
+  if (!params.roleDef.canFormalRelease) {
+    return { ...params, error: '当前角色无「正式发布」权限' };
+  }
+  if (release.buApproval.status !== 'BU总审核通过') {
+    const ts = nowTimestamp();
+    const blockLog: AuditLogEntry = {
+      id: `LOG-${Date.now()}`,
+      operator: params.operator,
+      operatorRole: params.operatorRole,
+      module: '正式发布门禁',
+      actionContent: `拦截违规分平台发布 ${release.id}（${request.id}）：主申请单尚未通过BU总审核，严禁单个平台绕过整单审批发布`,
+      operatedAt: ts,
+      result: '拦截',
+      ipAddress: '10.32.19.12',
+      relatedId: release.id,
+    };
+    return {
+      ...params,
+      auditLogs: [blockLog, ...params.auditLogs],
+      error: '整单「BU总审核」尚未通过，不允许任何平台单独发布！',
+    };
+  }
+
+  const ts = nowTimestamp();
+  const isSuccess = params.outcome === 'success';
+  const failMsg = params.failureReason?.trim() || '目标平台回调校验超时（HTTP 504），已保持原配置未生效';
+
+  let targetPlatformName = '';
+  let nextBatchResults = release.platformReleaseResults;
+  let nextLaunchResults = release.platformLaunchResults;
+
+  if (nextBatchResults && nextBatchResults.some((d) => d.id === params.detailId)) {
+    nextBatchResults = nextBatchResults.map((d) => {
+      if (d.id !== params.detailId) return d;
+      targetPlatformName = d.platformName;
+      return {
+        ...d,
+        releaseStatus: isSuccess ? '发布成功' : '发布失败',
+        changeStatus: isSuccess ? '已生效' : '未生效（发布失败）',
+        releasedAt: ts,
+        effectiveAt: isSuccess ? ts : undefined,
+        publisherName: params.operator,
+        failureReason: isSuccess ? undefined : failMsg,
+      };
+    });
+  }
+
+  if (nextLaunchResults && nextLaunchResults.some((d) => d.id === params.detailId)) {
+    nextLaunchResults = nextLaunchResults.map((d) => {
+      if (d.id !== params.detailId) return d;
+      targetPlatformName = d.platformName;
+      return {
+        ...d,
+        releaseStatus: isSuccess ? '发布成功' : '发布失败',
+        releasedAt: ts,
+        effectiveAt: isSuccess ? ts : undefined,
+        publisherName: params.operator,
+        failureReason: isSuccess ? undefined : failMsg,
+      };
+    });
+  }
+
+  if (!targetPlatformName) {
+    return { ...params, error: '未找到目标平台发布明细' };
+  }
+
+  const allStatuses = [
+    ...(nextBatchResults || []).map((d) => d.releaseStatus),
+    ...(nextLaunchResults || []).map((d) => d.releaseStatus),
+  ];
+  const allSucceeded = allStatuses.length > 0 && allStatuses.every((s) => s === '发布成功');
+  const anyFailed = allStatuses.some((s) => s === '发布失败');
+  const overallReleaseStatus: ReleaseRecord['status'] = allSucceeded
+    ? '已发布/已生效'
+    : anyFailed
+      ? '发布失败'
+      : '发布中';
+  const overallReqStatus: ApprovalRequest['status'] = allSucceeded
+    ? '已发布/已生效'
+    : anyFailed
+      ? '发布失败'
+      : '发布中';
+
+  const successCount = allStatuses.filter((s) => s === '发布成功').length;
+  const failCount = allStatuses.filter((s) => s === '发布失败').length;
+  const pendingCount = allStatuses.length - successCount - failCount;
+
+  const nextReleases = params.releases.map((r) =>
+    r.id === release.id
+      ? {
+          ...r,
+          status: overallReleaseStatus,
+          publisherName: params.operator,
+          releasedAt: ts,
+          releaseNotifiedAt: allSucceeded ? ts : r.releaseNotifiedAt,
+          releaseNotifiedTargets: allSucceeded
+            ? ['项目经理', '产品经理', '客服人员']
+            : r.releaseNotifiedTargets,
+          failureReason: anyFailed
+            ? `共 ${allStatuses.length} 个平台：成功 ${successCount}、失败 ${failCount}、待发布 ${pendingCount}`
+            : undefined,
+          platformReleaseResults: nextBatchResults,
+          platformLaunchResults: nextLaunchResults,
+        }
+      : r
+  );
+
+  const nextRequests = params.requests.map((r) => {
+    if (r.id !== request.id) return r;
+    const summaryLabel = allSucceeded
+      ? `全部 ${allStatuses.length} 个平台已发布生效`
+      : `发布进度：成功 ${successCount} / 失败 ${failCount} / 待发布 ${pendingCount}`;
+    let timeline = updateTimelineStage(r.stageTimeline, 'formal_release', {
+      status: allSucceeded ? 'completed' : anyFailed ? 'failed' : 'current',
+      assigneeName: params.operator,
+      handledAt: ts,
+      comment: summaryLabel,
+    });
+    if (allSucceeded) {
+      timeline = updateTimelineStage(timeline, 'release_notify', {
+        status: 'completed',
+        assigneeName: '项目经理、产品经理、客服人员',
+        handledAt: ts,
+        comment: `全部平台发布成功，已发送OA发布结果通知`,
+      });
+    }
+    return {
+      ...r,
+      status: overallReqStatus,
+      currentNodeName: allSucceeded ? '已发布/已生效' : summaryLabel,
+      batchDetails: nextBatchResults ?? r.batchDetails,
+      platformLaunchDetails: nextLaunchResults ?? r.platformLaunchDetails,
+      stageTimeline: timeline,
+      updatedAt: ts,
+    };
+  });
+
+  // 仅发布成功的平台同步更新客服速查表，发布失败严禁展示为已上线！
+  let nextLookups = params.supportLookups;
+  if (isSuccess) {
+    const launchMatch = (nextLaunchResults || []).find((d) => d.id === params.detailId);
+    if (launchMatch) {
+      const exists = nextLookups.some((l) => l.platformName === launchMatch.platformName);
+      if (exists) {
+        nextLookups = nextLookups.map((l) =>
+          l.platformName === launchMatch.platformName
+            ? {
+                ...l,
+                supportsBzt: launchMatch.supportsBzt,
+                supportsCert: launchMatch.supportsCert,
+                supportsCloudCert: launchMatch.supportsCloudCert,
+                supportsTender: launchMatch.supportsTender,
+                tenderPackageInfo: launchMatch.tenderPackage,
+                billingMode: launchMatch.billingMode,
+                commercialNote: launchMatch.commercialNote,
+                supportPhone: launchMatch.supportPhone,
+                caReviewPhone: launchMatch.caReviewPhone,
+                invoicePhone: launchMatch.invoicePhone,
+                handlingGuide: launchMatch.handlingGuide,
+                standardReply: launchMatch.standardReply,
+                isPubliclyPublished: true,
+                sourceRequestId: request.id,
+                publishedVersion: release.releaseVersion,
+                updatedAt: ts,
+              }
+            : l
+        );
+      } else {
+        nextLookups = [
+          {
+            id: `SUP-${Date.now().toString().slice(-4)}`,
+            province: launchMatch.province,
+            platformType: launchMatch.platformType,
+            accessUrl: launchMatch.accessUrl,
+            platformName: launchMatch.platformName,
+            projectName: launchMatch.projectName,
+            caName: launchMatch.caName,
+            supportsBzt: launchMatch.supportsBzt,
+            supportsCert: launchMatch.supportsCert,
+            supportsCloudCert: launchMatch.supportsCloudCert,
+            supportsTender: launchMatch.supportsTender,
+            supportedCertTypes: launchMatch.supportsCloudCert
+              ? ['企业证书', '个人证书', '云证书']
+              : ['企业证书', '个人证书'],
+            sellingPrices: [
+              { certType: '企业证书', actionType: '新办/续期', priceText: launchMatch.caPublicPrice },
+            ],
+            tenderPackageInfo: launchMatch.tenderPackage,
+            billingMode: launchMatch.billingMode,
+            commercialNote: launchMatch.commercialNote,
+            caReviewPhone: launchMatch.caReviewPhone,
+            invoicePhone: launchMatch.invoicePhone,
+            supportPhone: launchMatch.supportPhone,
+            handlingGuide: launchMatch.handlingGuide,
+            standardReply: launchMatch.standardReply,
+            sourceRequestId: request.id,
+            publishedVersion: release.releaseVersion,
+            isPubliclyPublished: true,
+            updatedAt: ts,
+          },
+          ...nextLookups,
+        ];
+      }
+    }
+  }
+
+  const notif: SystemNotification = {
+    id: `NTF-${Date.now()}-PLAT-${isSuccess ? 'OK' : 'FAIL'}`,
+    title: isSuccess
+      ? `平台发布成功通知：${targetPlatformName}（${request.id}）`
+      : `平台发布失败告警：${targetPlatformName}（${request.id}）`,
+    content: isSuccess
+      ? `主申请单 ${request.id} 下平台「${targetPlatformName}」已发布成功并正式生效，客服速查表已同步更新（当前进度：成功 ${successCount}/${allStatuses.length}）。`
+      : `主申请单 ${request.id} 下平台「${targetPlatformName}」发布失败（原因：${failMsg}），该平台未标记上线或生效。`,
+    targetRoles: isSuccess
+      ? ['project_manager', 'product', 'support', 'admin']
+      : ['developer', 'project_manager', 'product', 'admin'],
+    targetPage: 'formal-release',
+    relatedId: release.id,
+    createdAt: ts,
+    read: false,
+    priority: isSuccess ? '普通' : '高优',
+    channel: isSuccess ? '发布结果通知' : 'OA待办通知',
+  };
+
+  const log: AuditLogEntry = {
+    id: `LOG-${Date.now()}`,
+    operator: params.operator,
+    operatorRole: params.operatorRole,
+    module: '多平台正式发布',
+    actionContent: isSuccess
+      ? `主申请单 ${request.id}（整单已过BU总）下平台「${targetPlatformName}」发布成功并生效，已同步客服速查表`
+      : `主申请单 ${request.id} 下平台「${targetPlatformName}」发布失败（未标记生效）：${failMsg}`,
+    operatedAt: ts,
+    result: isSuccess ? '成功' : '失败',
+    ipAddress: '10.32.19.12',
+    relatedId: request.id,
+  };
+
+  return {
+    requests: nextRequests,
+    releases: nextReleases,
+    supportLookups: nextLookups,
+    notifications: [notif, ...params.notifications],
+    auditLogs: [log, ...params.auditLogs],
+  };
+}
+

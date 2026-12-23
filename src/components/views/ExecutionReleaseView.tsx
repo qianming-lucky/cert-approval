@@ -915,6 +915,7 @@ export function FormalReleaseView({
   tasks,
   roleDef,
   onExecuteRelease,
+  onExecutePerPlatformRelease,
   onOpenRequestDetail,
 }: {
   releases: ReleaseRecord[];
@@ -925,6 +926,12 @@ export function FormalReleaseView({
     releaseId: string;
     releaseNote: string;
     simulateFailure?: boolean;
+    failureReason?: string;
+  }) => void;
+  onExecutePerPlatformRelease?: (params: {
+    releaseId: string;
+    detailId: string;
+    outcome: 'success' | 'failure';
     failureReason?: string;
   }) => void;
   onOpenRequestDetail: (reqId: string) => void;
@@ -1092,104 +1099,189 @@ export function FormalReleaseView({
                   const canPublishAction =
                     roleDef.canFormalRelease &&
                     (rel.status === '待正式发布' || rel.status === '发布失败');
+                  const hasPerPlatform =
+                    (rel.platformReleaseResults && rel.platformReleaseResults.length > 0) ||
+                    (rel.platformLaunchResults && rel.platformLaunchResults.length > 0);
                   return (
-                    <tr
-                      key={rel.id}
-                      onClick={() => setSelectedId(rel.id)}
-                      className={selectedId === rel.id ? 'epoint-row-highlight' : ''}
-                    >
-                      <td className="text-center font-mono-tabular text-[#64748b]">
-                        {(page - 1) * pageSize + idx + 1}
-                      </td>
-                      <td className="font-mono-tabular font-medium text-[#222222] whitespace-nowrap">
-                        {rel.id}
-                      </td>
-                      <td className="font-mono-tabular whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onOpenRequestDetail(rel.requestId);
-                          }}
-                          className="text-[#2d8cf0] hover:underline"
-                        >
-                          {rel.requestId}
-                        </button>
-                        {rel.oaRequestNo && (
-                          <div className="text-[10.5px] text-[#64748b]">{rel.oaRequestNo}</div>
-                        )}
-                      </td>
-                      <td>
-                        <div className="font-medium text-[#222222]">{rel.configNameSummary}</div>
-                        <div className="text-[11px] text-[#64748b]">{rel.projectName}</div>
-                        {rel.failureReason && (
-                          <div className="text-[11px] text-[#c93632] mt-0.5">
-                            异常说明：{rel.failureReason}（重试 {rel.retryCount || 0} 次）
-                          </div>
-                        )}
-                      </td>
-                      <td className="font-mono-tabular font-semibold text-[#2d8cf0] whitespace-nowrap">
-                        {rel.releaseVersion}
-                      </td>
-                      <td className="whitespace-nowrap">
-                        <StatusTag status={rel.commercialReview.status} />
-                      </td>
-                      <td className="whitespace-nowrap">
-                        <StatusTag status={rel.gmApproval.status} />
-                      </td>
-                      <td className="whitespace-nowrap">
-                        <StatusTag status={rel.buApproval?.status || '待BU总审核'} />
-                      </td>
-                      <td className="whitespace-nowrap">
-                        <StatusTag status={rel.status} />
-                        {rel.publisherName && (
-                          <div className="text-[11px] text-[#64748b] mt-0.5">
-                            {rel.publisherName} · {rel.releasedAt || '-'}
-                          </div>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap">
-                        {rel.status === '已发布/已生效' && rel.releaseNotifiedAt ? (
-                          <div className="text-[11px] text-[#15803d]">
-                            <div className="font-medium">已发送OA通知</div>
-                            <div className="font-mono-tabular text-[#64748b]">{rel.releaseNotifiedAt}</div>
-                          </div>
-                        ) : rel.status === '发布失败' ? (
-                          <span className="text-[11px] text-[#c93632]">未发送（发布失败不通知）</span>
-                        ) : (
-                          <span className="text-[11px] text-[#64748b]">待发布成功后触发</span>
-                        )}
-                      </td>
-                      <td
-                        className="text-center whitespace-nowrap"
-                        onClick={(e) => e.stopPropagation()}
+                    <React.Fragment key={rel.id}>
+                      <tr
+                        onClick={() => setSelectedId(rel.id)}
+                        className={selectedId === rel.id ? 'epoint-row-highlight' : ''}
                       >
-                        {canPublishAction ? (
+                        <td className="text-center font-mono-tabular text-[#64748b]">
+                          {(page - 1) * pageSize + idx + 1}
+                        </td>
+                        <td className="font-mono-tabular font-medium text-[#222222] whitespace-nowrap">
+                          {rel.id}
+                        </td>
+                        <td className="font-mono-tabular whitespace-nowrap">
                           <button
                             type="button"
-                            disabled={!buPassed}
-                            title={!buPassed ? 'BU总审核未通过，禁止正式发布' : ''}
-                            onClick={() => {
-                              setSimulateFail(false);
-                              setDoubleConfirmed(false);
-                              setReleaseModalTarget(rel);
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenRequestDetail(rel.requestId);
                             }}
-                            className="epoint-btn-primary disabled:opacity-45 disabled:cursor-not-allowed"
-                          >
-                            <Rocket className="w-3.5 h-3.5" />
-                            <span>{rel.status === '发布失败' ? '重试发布' : '正式发布'}</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onOpenRequestDetail(rel.requestId)}
                             className="text-[#2d8cf0] hover:underline"
                           >
-                            查看全链路
+                            {rel.requestId}
                           </button>
-                        )}
-                      </td>
-                    </tr>
+                          {rel.oaRequestNo && (
+                            <div className="text-[10.5px] text-[#64748b]">{rel.oaRequestNo}</div>
+                          )}
+                        </td>
+                        <td>
+                          <div className="font-medium text-[#222222]">{rel.configNameSummary}</div>
+                          <div className="text-[11px] text-[#64748b]">{rel.projectName}</div>
+                          {rel.failureReason && (
+                            <div className="text-[11px] text-[#c93632] mt-0.5">
+                              异常说明：{rel.failureReason}
+                              {!hasPerPlatform ? `（重试 ${rel.retryCount || 0} 次）` : ''}
+                            </div>
+                          )}
+                        </td>
+                        <td className="font-mono-tabular font-semibold text-[#2d8cf0] whitespace-nowrap">
+                          {rel.releaseVersion}
+                        </td>
+                        <td className="whitespace-nowrap">
+                          <StatusTag status={rel.commercialReview.status} />
+                        </td>
+                        <td className="whitespace-nowrap">
+                          <StatusTag status={rel.gmApproval.status} />
+                        </td>
+                        <td className="whitespace-nowrap">
+                          <StatusTag status={rel.buApproval?.status || '待BU总审核'} />
+                        </td>
+                        <td className="whitespace-nowrap">
+                          <StatusTag status={rel.status} />
+                          {rel.publisherName && (
+                            <div className="text-[11px] text-[#64748b] mt-0.5">
+                              {rel.publisherName} · {rel.releasedAt || '-'}
+                            </div>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap">
+                          {rel.status === '已发布/已生效' && rel.releaseNotifiedAt ? (
+                            <div className="text-[11px] text-[#15803d]">
+                              <div className="font-medium">已发送OA通知</div>
+                              <div className="font-mono-tabular text-[#64748b]">{rel.releaseNotifiedAt}</div>
+                            </div>
+                          ) : rel.status === '发布失败' ? (
+                            <span className="text-[11px] text-[#c93632]">未发送（发布失败不通知）</span>
+                          ) : (
+                            <span className="text-[11px] text-[#64748b]">待发布成功后触发</span>
+                          )}
+                        </td>
+                        <td
+                          className="text-center whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {canPublishAction && !hasPerPlatform ? (
+                            <button
+                              type="button"
+                              disabled={!buPassed}
+                              title={!buPassed ? 'BU总审核未通过，禁止正式发布' : ''}
+                              onClick={() => {
+                                setSimulateFail(false);
+                                setDoubleConfirmed(false);
+                                setReleaseModalTarget(rel);
+                              }}
+                              className="epoint-btn-primary disabled:opacity-45 disabled:cursor-not-allowed"
+                            >
+                              <Rocket className="w-3.5 h-3.5" />
+                              <span>{rel.status === '发布失败' ? '重试发布' : '正式发布'}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onOpenRequestDetail(rel.requestId)}
+                              className="text-[#2d8cf0] hover:underline"
+                            >
+                              查看全链路
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                      {hasPerPlatform && (
+                        <tr className="bg-[#f8fafd]">
+                          <td colSpan={11} className="px-6 py-2.5">
+                            <div className="text-[11px] text-[#115599] font-medium mb-1.5 flex items-center justify-between">
+                              <span>
+                                └─ 分平台独立发布明细（整单审批已绑定主申请单 {rel.requestId}；仅在BU总审核通过后允许逐平台发布）
+                              </span>
+                              {!buPassed && (
+                                <span className="text-[#c93632]">
+                                  硬门禁锁定：BU总审核未通过，严禁任何单个平台发布
+                                </span>
+                              )}
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
+                              {(rel.platformReleaseResults || []).map((d) => (
+                                <div key={d.id} className="bg-white border border-[#dce4ec] p-2.5 rounded-[2px] text-[11px] space-y-1.5">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="font-semibold text-[#222222] truncate">{d.platformName}</span>
+                                    <StatusTag status={d.releaseStatus} />
+                                  </div>
+                                  <div className="text-[#64748b] truncate">目标：{d.afterValue}</div>
+                                  <div className="text-[#64748b]">生效时间：{d.effectiveAt || '未生效'}</div>
+                                  {d.failureReason && (
+                                    <div className="text-[#c93632]">{d.failureReason}</div>
+                                  )}
+                                  {roleDef.canFormalRelease && buPassed && onExecutePerPlatformRelease && d.releaseStatus !== '发布成功' && (
+                                    <div className="flex items-center gap-1.5 pt-1 border-t border-[#f1f5f9]">
+                                      <button
+                                        type="button"
+                                        onClick={() => onExecutePerPlatformRelease({ releaseId: rel.id, detailId: d.id, outcome: 'success' })}
+                                        className="px-2 h-6 bg-[#15803d] text-white rounded-[2px] hover:bg-[#166534]"
+                                      >
+                                        {d.releaseStatus === '发布失败' ? '重试成功' : '发布成功'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => onExecutePerPlatformRelease({ releaseId: rel.id, detailId: d.id, outcome: 'failure', failureReason: `${d.platformName}节点同步超时（HTTP 504），未生效` })}
+                                        className="px-2 h-6 bg-[#c93632] text-white rounded-[2px] hover:bg-[#b91c1c]"
+                                      >
+                                        模拟失败
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                              {(rel.platformLaunchResults || []).map((p) => (
+                                <div key={p.id} className="bg-white border border-[#dce4ec] p-2.5 rounded-[2px] text-[11px] space-y-1.5">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="font-semibold text-[#222222] truncate">{p.platformName}</span>
+                                    <StatusTag status={p.releaseStatus} />
+                                  </div>
+                                  <div className="text-[#64748b] truncate">售价：{p.caPublicPrice}</div>
+                                  <div className="text-[#64748b]">生效时间：{p.effectiveAt || '未上线'}</div>
+                                  {p.failureReason && (
+                                    <div className="text-[#c93632]">{p.failureReason}</div>
+                                  )}
+                                  {roleDef.canFormalRelease && buPassed && onExecutePerPlatformRelease && p.releaseStatus !== '发布成功' && (
+                                    <div className="flex items-center gap-1.5 pt-1 border-t border-[#f1f5f9]">
+                                      <button
+                                        type="button"
+                                        onClick={() => onExecutePerPlatformRelease({ releaseId: rel.id, detailId: p.id, outcome: 'success' })}
+                                        className="px-2 h-6 bg-[#15803d] text-white rounded-[2px] hover:bg-[#166534]"
+                                      >
+                                        {p.releaseStatus === '发布失败' ? '重试上线' : '发布上线'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => onExecutePerPlatformRelease({ releaseId: rel.id, detailId: p.id, outcome: 'failure', failureReason: `${p.platformName}上线校验失败，保持未上线状态` })}
+                                        className="px-2 h-6 bg-[#c93632] text-white rounded-[2px] hover:bg-[#b91c1c]"
+                                      >
+                                        模拟失败
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
                 })
               )}
